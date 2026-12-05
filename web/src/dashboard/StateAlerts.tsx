@@ -4,17 +4,33 @@ import { MonitorOffIcon, SmartphoneIcon, TriangleAlertIcon } from 'lucide-react'
 import type { StateMsg } from '@/lib/protocol'
 
 /** Estados que pedem ação. Cada aviso traz o próximo passo. */
-export function StateAlerts({ state }: { state: StateMsg | null }) {
+export function StateAlerts({ state, token = '' }: { state: StateMsg | null; token?: string }) {
   if (state === null) {
     return null
   }
 
   const { output, phone } = state
   const inBackground = phone.connected && phone.stats?.visible === false
+  const isCloud = typeof location !== 'undefined' && location.protocol === 'https:' && output.state === 'none'
+  const pullCmd =
+    typeof location !== 'undefined'
+      ? `kaxcam --pull "${location.origin}${token !== '' ? `#k=${token}` : ''}"`
+      : 'kaxcam --pull "<URL>"'
 
   return (
     <div className="flex flex-col gap-3">
-      {output.state === 'none' && (
+      {output.state === 'none' && isCloud && (
+        <Alert>
+          <MonitorOffIcon />
+          <AlertTitle>modo nuvem (relay ativo)</AlertTitle>
+          <AlertDescription>
+            preview e controles funcionam direto no navegador. Para expor como webcam <code>/dev/video10</code> no PC Linux:
+            <code className="mt-1 block break-all rounded bg-muted px-2 py-1 text-xs">{pullCmd}</code>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {output.state === 'none' && !isCloud && (
         <Alert>
           <MonitorOffIcon />
           <AlertTitle>sem dispositivo de vídeo</AlertTitle>

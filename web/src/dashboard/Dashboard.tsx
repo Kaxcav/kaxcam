@@ -36,6 +36,9 @@ function overall(state: CtlSnapshot['state'], status: SocketStatus): { label: st
     return { label: 'conectando', live: false }
   }
   if (state.output.state === 'none') {
+    if (state.phone.connected && state.pipeline.fpsOut > 0) {
+      return { label: 'AO VIVO', live: true }
+    }
     return { label: 'sem dispositivo', live: false }
   }
   if (state.output.state === 'live' && state.phone.connected) {
@@ -109,7 +112,7 @@ export default function Dashboard() {
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <PreviewCard state={state} token={token} stale={stale} streamKey={streamKey} />
-          <StateAlerts state={state} />
+          <StateAlerts state={state} token={token} />
         </div>
 
         <MetricsBar state={state} />

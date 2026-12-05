@@ -201,6 +201,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /ws/cam", s.requireAuth(s.opts.Hub.ServeCam))
 	mux.HandleFunc("GET /ws/ctl", s.requireAuth(s.opts.Hub.ServeCtl))
+	mux.HandleFunc("GET /ws/relay", s.requireAuth(s.opts.Hub.ServeRelay))
 	mux.HandleFunc("GET /preview.jpg", s.requireAuth(s.handlePreviewJPG))
 	mux.HandleFunc("GET /preview.mjpg", s.requireAuth(s.handlePreviewMJPEG))
 	mux.HandleFunc("/", s.handleStatic)

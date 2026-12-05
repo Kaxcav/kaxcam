@@ -2,6 +2,7 @@ package ws
 
 import (
 	"bufio"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
@@ -71,6 +72,7 @@ type Conn struct {
 	conn      net.Conn
 	br        *bufio.Reader
 	bw        *bufio.Writer
+	isClient  bool
 	readLimit atomic.Int64
 	msgBuf    []byte
 
@@ -173,9 +175,13 @@ func (c *Conn) Read() (Opcode, []byte, error) {
 			_ = c.Close(CloseProtocolError, "reserved bits must be 0")
 			return 0, nil, &CloseError{Code: CloseProtocolError, Reason: "reserved bits must be 0"}
 		}
-		if !masked {
+		if !c.isClient && !masked {
 			_ = c.Close(CloseProtocolError, "client frames must be masked")
 			return 0, nil, &CloseError{Code: CloseProtocolError, Reason: "client frames must be masked"}
+		}
+		if c.isClient && masked {
+			_ = c.Close(CloseProtocolError, "server frames must not be masked")
+			return 0, nil, &CloseError{Code: CloseProtocolError, Reason: "server frames must not be masked"}
 		}
 
 		switch length {
@@ -198,8 +204,10 @@ func (c *Conn) Read() (Opcode, []byte, error) {
 		}
 
 		var mask [4]byte
-		if _, err := io.ReadFull(c.br, mask[:]); err != nil {
-			return 0, nil, err
+		if masked {
+			if _, err := io.ReadFull(c.br, mask[:]); err != nil {
+				return 0, nil, err
+			}
 		}
 
 		// Control frames (0x8..0xF) may arrive between data fragments.
@@ -219,7 +227,9 @@ func (c *Conn) Read() (Opcode, []byte, error) {
 				if _, err := io.ReadFull(c.br, ctrlPayload); err != nil {
 					return 0, nil, err
 				}
-				unmask(ctrlPayload, mask)
+				if masked {
+					unmask(ctrlPayload, mask)
+				}
 			}
 
 			switch op {
@@ -282,7 +292,9 @@ func (c *Conn) Read() (Opcode, []byte, error) {
 			if _, err := io.ReadFull(c.br, dst); err != nil {
 				return 0, nil, err
 			}
-			unmask(dst, mask)
+			if masked {
+				unmask(dst, mask)
+			}
 		}
 
 		if fin {
@@ -374,29 +386,51 @@ func (c *Conn) writeFrame(op Opcode, payload []byte) error {
 }
 
 func (c *Conn) writeFrameLocked(op Opcode, payload []byte) error {
-	var hdr [10]byte
+	var hdr [14]byte
 	hdr[0] = 0x80 | byte(op)
 	n := len(payload)
+	maskBit := byte(0)
+	if c.isClient {
+		maskBit = 0x80
+	}
 	hdrLen := 2
 	switch {
 	case n <= 125:
-		hdr[1] = byte(n)
+		hdr[1] = maskBit | byte(n)
 	case n <= 65535:
-		hdr[1] = 126
+		hdr[1] = maskBit | 126
 		binary.BigEndian.PutUint16(hdr[2:4], uint16(n))
 		hdrLen = 4
 	default:
-		hdr[1] = 127
+		hdr[1] = maskBit | 127
 		binary.BigEndian.PutUint64(hdr[2:10], uint64(n))
 		hdrLen = 10
+	}
+
+	var mask [4]byte
+	if c.isClient {
+		if _, err := rand.Read(mask[:]); err != nil {
+			return err
+		}
+		copy(hdr[hdrLen:hdrLen+4], mask[:])
+		hdrLen += 4
 	}
 
 	if _, err := c.bw.Write(hdr[:hdrLen]); err != nil {
 		return err
 	}
 	if n > 0 {
-		if _, err := c.bw.Write(payload); err != nil {
-			return err
+		if c.isClient {
+			maskedBuf := make([]byte, n)
+			copy(maskedBuf, payload)
+			unmask(maskedBuf, mask)
+			if _, err := c.bw.Write(maskedBuf); err != nil {
+				return err
+			}
+		} else {
+			if _, err := c.bw.Write(payload); err != nil {
+				return err
+			}
 		}
 	}
 	return c.bw.Flush()

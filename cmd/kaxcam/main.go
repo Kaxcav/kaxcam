@@ -46,17 +46,29 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 	fsFlags := flag.NewFlagSet("kaxcam", flag.ContinueOnError)
 	fsFlags.SetOutput(stderr)
 
+	defaultPort := 8787
+	if envPort, err := strconv.Atoi(strings.TrimSpace(os.Getenv("PORT"))); err == nil && envPort > 0 && envPort <= 65535 {
+		defaultPort = envPort
+	}
+	defaultHost := strings.TrimSpace(os.Getenv("KAXCAM_HTTP_HOST"))
+	if defaultHost == "" {
+		defaultHost = "127.0.0.1"
+	}
+	defaultPull := strings.TrimSpace(os.Getenv("KAXCAM_PULL_URL"))
+
 	var (
-		deviceFlag  = fsFlags.String("device", "auto", "dispositivo de saída: auto, /dev/videoN, file:PATH ou none")
-		sizeFlag    = fsFlags.String("size", "", "resolução de saída WxH (ex: 1920x1080)")
-		fpsFlag     = fsFlags.Int("fps", 0, "fps de saída (30 ou 60)")
-		portFlag    = fsFlags.Int("port", 8787, "porta HTTP local (127.0.0.1)")
-		tlsPortFlag = fsFlags.Int("tls-port", 8788, "porta HTTPS na LAN (0.0.0.0)")
-		noLanFlag   = fsFlags.Bool("no-lan", false, "desabilita listener HTTPS na LAN")
-		hwaccelFlag = fsFlags.String("hwaccel", "none", "aceleração de decode: none, vaapi ou cuda")
-		ffmpegFlag  = fsFlags.String("ffmpeg", "", "caminho do binário ffmpeg")
-		adbFlag     = fsFlags.String("adb", "", "caminho do binário adb")
-		verFlag     = fsFlags.Bool("version", false, "imprime a versão e sai")
+		deviceFlag   = fsFlags.String("device", "auto", "dispositivo de saída: auto, /dev/videoN, file:PATH ou none")
+		sizeFlag     = fsFlags.String("size", "", "resolução de saída WxH (ex: 1920x1080)")
+		fpsFlag      = fsFlags.Int("fps", 0, "fps de saída (30 ou 60)")
+		httpHostFlag = fsFlags.String("http-host", defaultHost, "endereço de escuta HTTP (padrão 127.0.0.1; 0.0.0.0 em container)")
+		portFlag     = fsFlags.Int("port", defaultPort, "porta HTTP local (127.0.0.1)")
+		tlsPortFlag  = fsFlags.Int("tls-port", 8788, "porta HTTPS na LAN (0.0.0.0)")
+		noLanFlag    = fsFlags.Bool("no-lan", false, "desabilita listener HTTPS na LAN")
+		pullFlag     = fsFlags.String("pull", defaultPull, "URL de um relay remoto (ex: https://app.up.railway.app#k=TOKEN) para puxar o stream")
+		hwaccelFlag  = fsFlags.String("hwaccel", "none", "aceleração de decode: none, vaapi ou cuda")
+		ffmpegFlag   = fsFlags.String("ffmpeg", "", "caminho do binário ffmpeg")
+		adbFlag      = fsFlags.String("adb", "", "caminho do binário adb")
+		verFlag      = fsFlags.Bool("version", false, "imprime a versão e sai")
 	)
 
 	if err := fsFlags.Parse(args); err != nil {
@@ -127,6 +139,7 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 	}
 
 	var h *hub.Hub
+	var pullBridge *hub.PullBridge
 	out := output.New(output.Options{
 		Device:       sinkInfo.Device,
 		Label:        sinkInfo.Label,
@@ -158,6 +171,9 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 			if h != nil {
 				h.RequestKey()
 			}
+			if pullBridge != nil {
+				pullBridge.RequestKey()
+			}
 		},
 		ClockOffset: func() (float64, bool) {
 			if h != nil {
@@ -168,10 +184,25 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 		Logger: logger,
 	})
 
+	if strings.TrimSpace(*pullFlag) != "" {
+		pb, err := hub.NewPullBridge(*pullFlag, cfg.Token, pipe, logger)
+		if err != nil {
+			logger.Error("URL inválida em --pull", "err", err)
+			_ = pipe.Close()
+			_ = out.Close()
+			return 1
+		}
+		pullBridge = pb
+	}
+
 	usbURL := fmt.Sprintf("http://localhost:%d/cam", *portFlag)
 	var lanURLs []string
 	var tlsAddr string
 	var tlsCertPtr *tls.Certificate
+
+	if pubCamURL := resolvePublicCamURL(cfg.Token); pubCamURL != "" {
+		lanURLs = append(lanURLs, pubCamURL)
+	}
 
 	if !*noLanFlag {
 		cert, err := tlscert.LoadOrCreate(cfg.Dir)
@@ -183,7 +214,7 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 		}
 		tlsCertPtr = &cert
 		tlsAddr = fmt.Sprintf("0.0.0.0:%d", *tlsPortFlag)
-		lanURLs = buildLANURLs(*tlsPortFlag, cfg.Token)
+		lanURLs = append(lanURLs, buildLANURLs(*tlsPortFlag, cfg.Token)...)
 	}
 
 	h = hub.New(hub.Options{
@@ -224,7 +255,7 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 		Preview:  out,
 		Token:    cfg.Token,
 		Dist:     distFS,
-		HTTPAddr: fmt.Sprintf("127.0.0.1:%d", *portFlag),
+		HTTPAddr: net.JoinHostPort(*httpHostFlag, strconv.Itoa(*portFlag)),
 		TLSAddr:  tlsAddr,
 		TLSCert:  tlsCertPtr,
 		Logger:   logger,
@@ -232,10 +263,21 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 
 	if err := srv.Start(); err != nil {
 		logger.Error("falha ao iniciar servidor", "err", err)
+		adbMon.Stop()
 		_ = h.Close()
 		_ = pipe.Close()
 		_ = out.Close()
 		return 1
+	}
+
+	pullCtx, cancelPull := context.WithCancel(context.Background())
+	var pullDone chan struct{}
+	if pullBridge != nil {
+		pullDone = make(chan struct{})
+		go func() {
+			defer close(pullDone)
+			pullBridge.Run(pullCtx)
+		}()
 	}
 
 	logger.Info("kaxcam iniciado",
@@ -249,6 +291,10 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 	<-sigCh
 	logger.Info("encerrando kaxcam")
 
+	cancelPull()
+	if pullDone != nil {
+		<-pullDone
+	}
 	adbMon.Stop()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
@@ -288,6 +334,23 @@ func parseSize(s string) (int, int, error) {
 		return 0, 0, err
 	}
 	return w, h, nil
+}
+
+func resolvePublicCamURL(token string) string {
+	base := strings.TrimSpace(os.Getenv("KAXCAM_PUBLIC_URL"))
+	if base == "" {
+		if dom := strings.TrimSpace(os.Getenv("RAILWAY_PUBLIC_DOMAIN")); dom != "" {
+			base = "https://" + dom
+		}
+	}
+	base = strings.TrimRight(base, "/")
+	if base == "" {
+		return ""
+	}
+	if token == "" {
+		return base + "/cam"
+	}
+	return fmt.Sprintf("%s/cam#k=%s", base, token)
 }
 
 func buildLANURLs(tlsPort int, token string) []string {

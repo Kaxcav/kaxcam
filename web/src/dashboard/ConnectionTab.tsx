@@ -25,6 +25,23 @@ async function copy(text: string): Promise<void> {
   }
 }
 
+function isSelfSignedHost(rawUrl: string): boolean {
+  try {
+    const h = new URL(rawUrl).hostname
+    return (
+      h === 'localhost' ||
+      h.endsWith('.local') ||
+      /^127\./.test(h) ||
+      /^10\./.test(h) ||
+      /^192\.168\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h)
+    )
+  } catch {
+    return true
+  }
+}
+
 export function ConnectionTab({ state, send }: TabProps) {
   const { adb, urls, settings } = state
 
@@ -101,7 +118,9 @@ export function ConnectionTab({ state, send }: TabProps) {
                   <p className="text-sm">leia com a câmera do celular e abra no Chrome</p>
                   <code className="mt-2 block break-all rounded bg-muted px-2 py-1.5 font-mono text-xs">{url}</code>
                   <p className="mt-2 text-xs text-muted-foreground">
-                    o Chrome pede para aceitar o certificado uma única vez. O token do link é a senha da sua câmera.
+                    {isSelfSignedHost(url)
+                      ? 'o Chrome pede para aceitar o certificado uma única vez. O token do link é a senha da sua câmera.'
+                      : 'HTTPS público válido (sem aviso de certificado). O token do link é a senha da sua câmera.'}
                   </p>
                   <Button variant="outline" size="sm" className="mt-3" onClick={() => void copy(url)}>
                     <CopyIcon /> copiar URL

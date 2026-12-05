@@ -178,13 +178,15 @@ type Hub struct {
 	stateInterval  time.Duration
 	logger         *slog.Logger
 
-	mu           sync.Mutex
-	adb          ADB
-	cam          *camSession
-	phone        PhoneState
-	clockSamples []clockSample
-	ctlClients   map[*ctlClient]struct{}
-	closed       bool
+	mu            sync.Mutex
+	adb           ADB
+	cam           *camSession
+	phone         PhoneState
+	clockSamples  []clockSample
+	ctlClients    map[*ctlClient]struct{}
+	relayClients  map[*relayClient]struct{}
+	lastCamConfig []byte
+	closed        bool
 
 	notifyCh  chan struct{}
 	stopCh    chan struct{}
@@ -233,6 +235,7 @@ func New(opts Options) *Hub {
 		logger:         opts.Logger,
 		phone:          emptyPhoneState(),
 		ctlClients:     make(map[*ctlClient]struct{}),
+		relayClients:   make(map[*relayClient]struct{}),
 		notifyCh:       make(chan struct{}, 1),
 		stopCh:         make(chan struct{}),
 		broadDone:      make(chan struct{}),
@@ -377,6 +380,7 @@ func (h *Hub) ServeCam(w http.ResponseWriter, r *http.Request) {
 	h.phone.Via = via
 	h.phone.Remote = remote
 	h.clockSamples = nil
+	h.lastCamConfig = nil
 	h.mu.Unlock()
 
 	if prev != nil {
@@ -406,6 +410,7 @@ func (h *Hub) ServeCam(w http.ResponseWriter, r *http.Request) {
 			h.cam = nil
 			h.phone = emptyPhoneState()
 			h.clockSamples = nil
+			h.lastCamConfig = nil
 		}
 		h.mu.Unlock()
 
@@ -484,6 +489,7 @@ func (h *Hub) handleCamBinary(sess *camSession, payload []byte) {
 	if h.pipe != nil {
 		h.pipe.Feed(key, captureMs, au)
 	}
+	h.broadcastRelayBinary(payload)
 }
 
 func (h *Hub) handleCamText(sess *camSession, payload []byte) {
@@ -546,6 +552,28 @@ func (h *Hub) handleCamText(sess *camSession, payload []byte) {
 		sess.needKeyMu.Unlock()
 
 		h.logger.Info("cam: stream config", "codec", msg.Codec, "w", msg.W, "h", msg.H, "fps", msg.FPS, "bitrate", msg.Bitrate)
+		cfgRelay, _ := json.Marshal(struct {
+			Type    string `json:"t"`
+			Codec   string `json:"codec"`
+			W       int    `json:"w"`
+			H       int    `json:"h"`
+			FPS     int    `json:"fps"`
+			Bitrate int    `json:"bitrate"`
+		}{
+			Type:    "config",
+			Codec:   msg.Codec,
+			W:       msg.W,
+			H:       msg.H,
+			FPS:     msg.FPS,
+			Bitrate: msg.Bitrate,
+		})
+		h.mu.Lock()
+		if h.cam == sess {
+			h.lastCamConfig = cfgRelay
+		}
+		h.mu.Unlock()
+		h.broadcastRelayText(cfgRelay)
+
 		if h.pipe != nil {
 			if err := h.pipe.Configure(pipeline.StreamCfg{
 				Codec: msg.Codec,
@@ -886,6 +914,10 @@ func (h *Hub) Close() error {
 		for c := range h.ctlClients {
 			clients = append(clients, c)
 		}
+		relays := make([]*relayClient, 0, len(h.relayClients))
+		for rc := range h.relayClients {
+			relays = append(relays, rc)
+		}
 		h.mu.Unlock()
 
 		close(h.stopCh)
@@ -900,6 +932,9 @@ func (h *Hub) Close() error {
 		}
 		for _, c := range clients {
 			_ = c.conn.Close(ws.CloseGoingAway, "server shutting down")
+		}
+		for _, rc := range relays {
+			_ = rc.conn.Close(ws.CloseGoingAway, "server shutting down")
 		}
 	})
 	<-h.broadDone

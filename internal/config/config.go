@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Settings holds runtime and persisted kaxcam configuration.
@@ -307,9 +308,12 @@ func Load(dir string) (*Config, error) {
 	path := filepath.Join(dir, "config.json")
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		tok, err := generateToken()
-		if err != nil {
-			return nil, err
+		tok := strings.TrimSpace(os.Getenv("KAXCAM_TOKEN"))
+		if tok == "" {
+			tok, err = generateToken()
+			if err != nil {
+				return nil, err
+			}
 		}
 		cfg.Token = tok
 		if err := cfg.Save(); err != nil {
@@ -333,7 +337,9 @@ func Load(dir string) (*Config, error) {
 	}
 
 	needSave := false
-	if fd.Token == "" {
+	if envTok := strings.TrimSpace(os.Getenv("KAXCAM_TOKEN")); envTok != "" {
+		cfg.Token = envTok
+	} else if fd.Token == "" {
 		tok, err := generateToken()
 		if err != nil {
 			return nil, err

@@ -54,6 +54,21 @@ O link do QR leva um token de acesso no fragmento (`#k=…`); sem ele o daemon r
 conexão que não venha do próprio computador. Se o `ufw` estiver ativo, libere a porta:
 `sudo ufw allow 8788/tcp`. Para não escutar na rede, inicie com `--no-lan`.
 
+### Pela nuvem / Railway (sem cabo e sem abrir porta na rede)
+
+Com o container rodando no Railway (`Dockerfile` incluso, variáveis `KAXCAM_TOKEN` e domínio público
+gerado):
+
+1. No **celular**, abra `https://<dominio>/cam#k=<TOKEN>` (ou leia o QR na aba **Conexão** do painel).
+   O HTTPS já é público e válido — não há aviso de certificado.
+2. No **PC (navegador)**, abra `https://<dominio>/#k=<TOKEN>` para ver o vídeo ao vivo e controlar
+   lente, zoom, lanterna, rotação e resolução em tempo real.
+3. No **PC Linux (webcam `/dev/video10` para Discord/Meet/OBS)**, puxe o stream H.264/VP8/VP9 sem
+   re-encode direto da instância Railway:
+   ```bash
+   kaxcam --pull "https://<dominio>#k=<TOKEN>"
+   ```
+
 ### No programa de vídeo
 
 Escolha a câmera **kaxcam**. Sem celular conectado ela mostra uma tela de espera; o dispositivo
@@ -75,7 +90,8 @@ parar a captura; um toque volta).
 
 ```
 kaxcam [--device auto|/dev/videoN|file:PATH|none] [--size 1920x1080] [--fps 30]
-       [--port 8787] [--tls-port 8788] [--no-lan] [--hwaccel none|vaapi|cuda]
+       [--http-host 127.0.0.1] [--port 8787] [--tls-port 8788] [--no-lan]
+       [--pull URL#k=TOKEN] [--hwaccel none|vaapi|cuda]
        [--ffmpeg caminho] [--adb caminho] [--version]
 ```
 
