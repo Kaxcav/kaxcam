@@ -1,0 +1,13 @@
+[Unit]
+Description=kaxcam: câmera do celular como webcam
+Documentation=https://github.com/Kaxcav/kaxcam
+
+[Service]
+ExecStart=%h/.local/bin/kaxcam
+Restart=on-failure
+RestartSec=2
+# 1 = configuração inválida, 2 = ffmpeg ausente: reiniciar não resolve.
+RestartPreventExitStatus=1 2
+
+[Install]
+WantedBy=default.target

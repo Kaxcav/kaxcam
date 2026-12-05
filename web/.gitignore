@@ -1,0 +1,7 @@
+# O dist é gerado por `make web`; só o .gitkeep é versionado (o Vite esvazia dist/ a cada build).
+dist/*
+!dist/.gitkeep
+
+node_modules/
+
+*.local

@@ -1,0 +1,17 @@
+{
+  "name": "kaxcam",
+  "short_name": "kaxcam",
+  "description": "Câmera do celular como webcam no Linux",
+  "start_url": "/cam",
+  "display": "standalone",
+  "background_color": "#181818",
+  "theme_color": "#181818",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

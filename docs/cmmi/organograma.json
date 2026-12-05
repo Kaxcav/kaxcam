@@ -1,0 +1,692 @@
+{
+  "schema_version": "4.0.0",
+  "software_id": "kaxcam",
+  "software_name": "kaxcam",
+  "repo_root_hint": "/home/kaxcav/projects/kaxcam",
+  "revision": 5,
+  "updated_at": "2026-12-05T08:14:29.134862653+00:00",
+  "architecture_plane": {
+    "nodes": [
+      {
+        "id": "root-kaxcam",
+        "parent_id": null,
+        "order": "a0",
+        "kind": "ProductRoot",
+        "label": "kaxcam",
+        "summary": "Dual-Plane Architecture Root for kaxcam",
+        "layer": "domain",
+        "write_globs": [
+          "**"
+        ],
+        "requirement_ids": [
+          "@REQ-ROOT-001"
+        ],
+        "public_symbols": [],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "green"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-docs",
+        "parent_id": "root-kaxcam",
+        "order": "a0",
+        "kind": "Subsystem",
+        "label": "docs",
+        "summary": "3 files mapped in docs",
+        "layer": "domain",
+        "write_globs": [
+          "docs/**"
+        ],
+        "requirement_ids": [
+          "@REQ-001"
+        ],
+        "public_symbols": [
+          "Desvios",
+          "Layout",
+          "Problema",
+          "Objetivos",
+          "Arquitetura",
+          "Dados",
+          "Interfaces",
+          "HTTP",
+          "CLI",
+          "v4l2",
+          "Testes"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "green"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-root-files",
+        "parent_id": "root-kaxcam",
+        "order": "a1",
+        "kind": "Subsystem",
+        "label": "root-files",
+        "summary": "1 files mapped in root-files",
+        "layer": "domain",
+        "write_globs": [
+          "*"
+        ],
+        "requirement_ids": [
+          "@REQ-002"
+        ],
+        "public_symbols": [
+          "Regras",
+          "Comandos",
+          "Desvios",
+          "Layout",
+          "Problema",
+          "Objetivos",
+          "Arquitetura",
+          "Dados",
+          "Interfaces",
+          "HTTP",
+          "CLI",
+          "v4l2"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "green"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-scripts",
+        "parent_id": "root-kaxcam",
+        "order": "a2",
+        "kind": "Subsystem",
+        "label": "scripts",
+        "summary": "1 files mapped in scripts",
+        "layer": "domain",
+        "write_globs": [
+          "scripts/**"
+        ],
+        "requirement_ids": [
+          "@REQ-003"
+        ],
+        "public_symbols": [
+          "uso",
+          "precisa_valor",
+          "gates",
+          "objetivo",
+          "montar",
+          "mostrar",
+          "despachar",
+          "conferir",
+          "tentar"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "green"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-tools",
+        "parent_id": "root-kaxcam",
+        "order": "a3",
+        "kind": "Subsystem",
+        "label": "tools",
+        "summary": "1 files mapped in tools",
+        "layer": "domain",
+        "write_globs": [
+          "tools/**"
+        ],
+        "requirement_ids": [
+          "@REQ-004"
+        ],
+        "public_symbols": [
+          "AUD",
+          "make_stream",
+          "split_access_units",
+          "run",
+          "main"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "green"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-ws",
+        "parent_id": "root-kaxcam",
+        "order": "a005",
+        "kind": "Subsystem",
+        "label": "ws",
+        "summary": "Servidor WebSocket RFC 6455 sem extensões: handshake, framing, fragmentação, limite de leitura (plano T02)",
+        "layer": "domain",
+        "write_globs": [
+          "internal/ws/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "Opcode",
+          "CloseError",
+          "Error",
+          "Conn",
+          "Upgrade",
+          "SetReadLimit",
+          "SetReadDeadline",
+          "Read",
+          "WriteText",
+          "WriteBinary",
+          "WriteJSON",
+          "Close"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-config",
+        "parent_id": "root-kaxcam",
+        "order": "a006",
+        "kind": "Subsystem",
+        "label": "config",
+        "summary": "Settings com validação atômica, token de acesso e config.json com escrita atômica 0600 (plano T03)",
+        "layer": "domain",
+        "write_globs": [
+          "internal/config/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "Settings",
+          "DefaultSettings",
+          "Clone",
+          "Patch",
+          "Validate",
+          "Config",
+          "Dir",
+          "Load",
+          "Save",
+          "WriteFileAtomic",
+          "TestDirEnvOverride",
+          "TestLoadCreatePermissionsAndToken"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-tlscert",
+        "parent_id": "root-kaxcam",
+        "order": "a007",
+        "kind": "Subsystem",
+        "label": "tlscert",
+        "summary": "Certificado autoassinado ECDSA P-256 de 5 anos para o listener Wi-Fi (plano T03)",
+        "layer": "domain",
+        "write_globs": [
+          "internal/tlscert/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "LoadOrCreate",
+          "Fingerprint",
+          "TestLoadOrCreateReusesFingerprintAndSetsSANs"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-auth",
+        "parent_id": "root-kaxcam",
+        "order": "a008",
+        "kind": "Subsystem",
+        "label": "auth",
+        "summary": "Regra de confiança: loopback com Host e Origin locais; fora de loopback, token em tempo constante (plano T03)",
+        "layer": "domain",
+        "write_globs": [
+          "internal/auth/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "IsLoopback",
+          "Check",
+          "TestCheck"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-h264",
+        "parent_id": "root-kaxcam",
+        "order": "a009",
+        "kind": "Subsystem",
+        "label": "h264",
+        "summary": "Utilitários sobre access units H.264 Annex B: keyframe, AUD (plano T04)",
+        "layer": "domain",
+        "write_globs": [
+          "internal/h264/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "IsKeyframe",
+          "StripLeadingAUD",
+          "TestAUDConstant",
+          "TestIsKeyframe",
+          "TestStripLeadingAUD"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-ivf",
+        "parent_id": "root-kaxcam",
+        "order": "a010",
+        "kind": "Subsystem",
+        "label": "ivf",
+        "summary": "Cabeçalhos de arquivo e de frame do contêiner IVF para VP8/VP9 (plano T04)",
+        "layer": "domain",
+        "write_globs": [
+          "internal/ivf/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "Header",
+          "FrameHeader",
+          "TestHeader",
+          "TestFrameHeader"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-pipeline",
+        "parent_id": "root-kaxcam",
+        "order": "a011",
+        "kind": "Subsystem",
+        "label": "pipeline",
+        "summary": "Processo ffmpeg de decode com argv congelado, fila limitada, resync, reinício e métricas de latência (plano T05)",
+        "layer": "domain",
+        "write_globs": [
+          "internal/pipeline/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "StreamCfg",
+          "Transform",
+          "Canvas",
+          "BuildArgs",
+          "Decoder",
+          "StartDecoder",
+          "Feed",
+          "Backlog",
+          "Dead",
+          "Close",
+          "Options",
+          "Stats"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-web",
+        "parent_id": "root-kaxcam",
+        "order": "a012",
+        "kind": "Subsystem",
+        "label": "web",
+        "summary": "Front embutido no binário via web.Dist; app Vite entra na fase 3 (plano T01, T11–T13)",
+        "layer": "domain",
+        "write_globs": [
+          "web/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "formatMs",
+          "formatFps",
+          "formatCount",
+          "formatPercent",
+          "DEBOUNCE_MS",
+          "Send",
+          "TabProps",
+          "useDebouncedSend",
+          "useDraft",
+          "pick",
+          "CapabilityRange",
+          "asRange"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-v4l2",
+        "parent_id": "root-kaxcam",
+        "order": "a4",
+        "kind": "Subsystem",
+        "label": "v4l2",
+        "summary": "ioctl do v4l2loopback, descoberta por sysfs e sinks (dispositivo, arquivo, nulo)",
+        "layer": "domain",
+        "write_globs": [
+          "internal/v4l2/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-output",
+        "parent_id": "root-kaxcam",
+        "order": "a5",
+        "kind": "Subsystem",
+        "label": "output",
+        "summary": "writer sempre vivo do dispositivo, standby e preview JPEG",
+        "layer": "domain",
+        "write_globs": [
+          "internal/output/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "Timer",
+          "Clock",
+          "Now",
+          "NewTimer",
+          "C",
+          "Reset",
+          "Stop",
+          "Status",
+          "Options",
+          "Output",
+          "New",
+          "Push"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-hub",
+        "parent_id": "root-kaxcam",
+        "order": "a6",
+        "kind": "Subsystem",
+        "label": "hub",
+        "summary": "estado único e protocolos /ws/cam e /ws/ctl",
+        "layer": "domain",
+        "write_globs": [
+          "internal/hub/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "Pipeline",
+          "Output",
+          "ADB",
+          "Camera",
+          "BatteryStats",
+          "PhoneStats",
+          "PhoneState",
+          "ADBDevice",
+          "ADBState",
+          "URLs",
+          "StateMsg",
+          "HealthStatus"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-server",
+        "parent_id": "root-kaxcam",
+        "order": "a7",
+        "kind": "Subsystem",
+        "label": "server",
+        "summary": "HTTP(S), rotas, estáticos embutidos e MJPEG",
+        "layer": "domain",
+        "write_globs": [
+          "internal/server/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-adb",
+        "parent_id": "root-kaxcam",
+        "order": "a8",
+        "kind": "Subsystem",
+        "label": "adb",
+        "summary": "monitor de aparelhos, adb reverse e abertura da página",
+        "layer": "domain",
+        "write_globs": [
+          "internal/adb/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "IsValidSerial",
+          "FindADB",
+          "Device",
+          "State",
+          "Options",
+          "Monitor",
+          "New",
+          "Start",
+          "Stop",
+          "PollOnce",
+          "Open"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      },
+      {
+        "id": "sub-cmd",
+        "parent_id": "root-kaxcam",
+        "order": "a9",
+        "kind": "Subsystem",
+        "label": "cmd",
+        "summary": "binário kaxcam: flags, wiring e sinais",
+        "layer": "domain",
+        "write_globs": [
+          "cmd/**"
+        ],
+        "requirement_ids": [],
+        "public_symbols": [
+          "State",
+          "Open"
+        ],
+        "cmmi_state": "PlannedAndLocked",
+        "health": {
+          "slop_count": 0,
+          "cycle_count": 0,
+          "max_complexity": 0,
+          "test_status": "untested"
+        },
+        "metrics_summary": {
+          "tokens_total": 0,
+          "rework_count": 0,
+          "duration_ms": 0,
+          "defect_count": 0
+        }
+      }
+    ],
+    "edges": []
+  },
+  "workforce_plane": {
+    "agents": []
+  }
+}
