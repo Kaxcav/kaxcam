@@ -79,10 +79,18 @@ func TestBuildArgs(t *testing.T) {
 					if vfIdx < 0 || vfIdx+1 >= len(args) {
 						t.Fatalf("missing -vf in %v", args)
 					}
-					wantVF := fmt.Sprintf(
-						"%s%sscale=1920:1080:force_original_aspect_ratio=%s:flags=lanczos%s:out_range=tv:out_color_matrix=bt709,%s,format=yuv420p",
-						r.want, m.want, f.aspect, g.want, f.post,
-					)
+					var wantVF string
+					if f.fit == "contain" {
+						wantVF = fmt.Sprintf(
+							"%s%sscale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos%s:out_range=tv:out_color_matrix=bt709,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p",
+							r.want, m.want, g.want,
+						)
+					} else {
+						wantVF = fmt.Sprintf(
+							"%s%scrop='trunc(min(iw,ih*1920/1080)/2)*2':'trunc(min(ih,iw*1080/1920)/2)*2',scale=1920:1080:flags=lanczos%s:out_range=tv:out_color_matrix=bt709,format=yuv420p",
+							r.want, m.want, g.want,
+						)
+					}
 					if args[vfIdx+1] != wantVF {
 						t.Fatalf("vf = %q, want %q", args[vfIdx+1], wantVF)
 					}

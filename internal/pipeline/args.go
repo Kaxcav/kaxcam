@@ -83,15 +83,15 @@ func buildFilter(t Transform, c Canvas) string {
 		rng = ":in_range=tv"
 	}
 
-	aspect := "increase"
-	post := fmt.Sprintf("crop=%d:%d", c.W, c.H)
 	if t.Fit == "contain" {
-		aspect = "decrease"
-		post = fmt.Sprintf("pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black", c.W, c.H)
+		return fmt.Sprintf(
+			"%s%sscale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos%s:out_range=tv:out_color_matrix=bt709,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p",
+			rot, mir, c.W, c.H, rng, c.W, c.H,
+		)
 	}
 
 	return fmt.Sprintf(
-		"%s%sscale=%d:%d:force_original_aspect_ratio=%s:flags=lanczos%s:out_range=tv:out_color_matrix=bt709,%s,format=yuv420p",
-		rot, mir, c.W, c.H, aspect, rng, post,
+		"%s%scrop='trunc(min(iw,ih*%d/%d)/2)*2':'trunc(min(ih,iw*%d/%d)/2)*2',scale=%d:%d:flags=lanczos%s:out_range=tv:out_color_matrix=bt709,format=yuv420p",
+		rot, mir, c.W, c.H, c.H, c.W, c.W, c.H, rng,
 	)
 }

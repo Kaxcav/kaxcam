@@ -30,6 +30,7 @@ const CAPS_KEYS = [
   'focusMode',
   'focusDistance',
   'exposureMode',
+  'exposureTime',
   'exposureCompensation',
   'whiteBalanceMode',
   'colorTemperature',
@@ -126,21 +127,21 @@ async function listCameras(track: MediaStreamTrack): Promise<Camera[]> {
     }))
 }
 
-const sizeConstraints = (params: CaptureParams): MediaTrackConstraints => ({
+const sizeConstraints = (params: CaptureParams, lockMinFps: boolean): MediaTrackConstraints => ({
   width: { ideal: params.width },
   height: { ideal: params.height },
-  frameRate: { ideal: params.fps },
+  frameRate: lockMinFps ? { min: params.fps, ideal: params.fps } : { ideal: params.fps },
 })
 
-function constraintsFor(params: CaptureParams): MediaStreamConstraints {
+function constraintsFor(params: CaptureParams, lockMinFps: boolean): MediaStreamConstraints {
   const video = params.camera === ''
-    ? { ...sizeConstraints(params), facingMode: { ideal: params.facing } }
-    : { ...sizeConstraints(params), deviceId: { exact: params.camera } }
+    ? { ...sizeConstraints(params, lockMinFps), facingMode: { ideal: params.facing } }
+    : { ...sizeConstraints(params, lockMinFps), deviceId: { exact: params.camera } }
   return { audio: false, video }
 }
 
-function withFacing(params: CaptureParams): MediaStreamConstraints {
-  return { audio: false, video: { ...sizeConstraints(params), facingMode: { ideal: params.facing } } }
+function withFacing(params: CaptureParams, lockMinFps: boolean): MediaStreamConstraints {
+  return { audio: false, video: { ...sizeConstraints(params, lockMinFps), facingMode: { ideal: params.facing } } }
 }
 
 export function describeMediaError(error: unknown): CaptureState {
@@ -200,27 +201,46 @@ export class CaptureController {
     const generation = ++this.generation
     this.hooks.onState({ phase: 'starting', message: '' })
 
-    let stream: MediaStream
+    let stream: MediaStream | null = null
     try {
-      stream = await navigator.mediaDevices.getUserMedia(constraintsFor(params))
-    } catch (error) {
+      // Tenta primeiro travar `min: fps` para o Camera2 do Android usar faixa fixa [30,30]/[60,60]
+      // em vez de cair para [15,30] em ambiente escuro.
+      stream = await navigator.mediaDevices.getUserMedia(constraintsFor(params, true))
+    } catch (firstError) {
       if (generation !== this.generation) {
         return
       }
-      // O `deviceId` salvo pode não existir mais neste aparelho: cai para o facing.
-      const staleCamera = error instanceof DOMException && error.name === 'OverconstrainedError' && params.camera !== ''
-      if (!staleCamera) {
-        this.hooks.onState(describeMediaError(error))
+      const overconstrained =
+        firstError instanceof DOMException &&
+        (firstError.name === 'OverconstrainedError' || firstError.name === 'ConstraintNotSatisfiedError')
+      if (!overconstrained) {
+        this.hooks.onState(describeMediaError(firstError))
         return
       }
-      this.hooks.onNotice('a câmera salva não existe mais neste aparelho; usando a padrão')
+      // Se o sensor não entrega esse FPS fixo nessa resolução (ex: 4K60), relaxa para `ideal`.
       try {
-        stream = await navigator.mediaDevices.getUserMedia(withFacing(params))
-      } catch (fallbackError) {
-        if (generation === this.generation) {
-          this.hooks.onState(describeMediaError(fallbackError))
+        stream = await navigator.mediaDevices.getUserMedia(constraintsFor(params, false))
+      } catch (relaxedError) {
+        if (generation !== this.generation) {
+          return
         }
-        return
+        const staleCamera =
+          relaxedError instanceof DOMException &&
+          (relaxedError.name === 'OverconstrainedError' || relaxedError.name === 'ConstraintNotSatisfiedError') &&
+          params.camera !== ''
+        if (!staleCamera) {
+          this.hooks.onState(describeMediaError(relaxedError))
+          return
+        }
+        this.hooks.onNotice('a câmera salva não existe mais neste aparelho; usando a padrão')
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(withFacing(params, false))
+        } catch (fallbackError) {
+          if (generation === this.generation) {
+            this.hooks.onState(describeMediaError(fallbackError))
+          }
+          return
+        }
       }
     }
 
