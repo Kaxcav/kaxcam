@@ -1,9 +1,21 @@
 # kaxcam
 
-A câmera do celular Android como webcam no Linux. O celular abre uma página no Chrome, codifica o
-vídeo em H.264 por hardware e manda por WebSocket; um daemon em Go no computador decodifica com o
-ffmpeg e escreve num dispositivo v4l2loopback (`/dev/video10`, nome `kaxcam`), que Discord, Meet,
-OBS e Firefox enxergam como uma webcam comum. Não há aplicativo para instalar no celular.
+A câmera do celular Android como webcam no **Linux** e no **Windows 10/11**. O celular abre uma página no
+Chrome, codifica o vídeo em H.264 por hardware e manda por WebSocket; o daemon em Go decodifica com o
+`ffmpeg` (Lanczos) e alimenta a webcam virtual **`kaxcam`** (`/dev/video10` no Linux via `v4l2loopback`,
+ou filtro DirectShow `kaxcam-vcam.dll` no Windows via memória compartilhada lock-free) — pronta para
+Discord, Meet, OBS e Firefox, sem aplicativo para instalar no celular e sem conflito entre amigos
+(cada PC gera sua própria sala criptográfica isolada `/r/<sala>`).
+
+## Download pronto para amigos (Windows & Linux)
+
+Baixe o pacote pronto na página de [**Releases**](https://github.com/Kaxcav/kaxcam/releases/latest):
+
+- **Windows 10/11 (`kaxcam-windows-x64.zip`):** extraia a pasta e abra **`kaxcam.exe`** (confirme o aviso
+  do Windows na 1ª vez para registrar a câmera **`kaxcam`**; o `ffmpeg.exe` já vem incluso e o navegador
+  abre sozinho em `http://localhost:8787` com o seu QR Code exclusivo).
+- **Linux (`kaxcam-linux-x64.tar.gz`):** extraia, rode `./setup.sh` uma vez (cria `/dev/video10`) e
+  inicie `./kaxcam`, abrindo `http://localhost:8787`.
 
 ## Requisitos
 
@@ -91,8 +103,8 @@ parar a captura; um toque volta).
 ```
 kaxcam [--device auto|/dev/videoN|file:PATH|none] [--size 1920x1080] [--fps 30]
        [--http-host 127.0.0.1] [--port 8787] [--tls-port 8788] [--no-lan]
-       [--pull URL#k=TOKEN] [--hwaccel none|vaapi|cuda]
-       [--ffmpeg caminho] [--adb caminho] [--version]
+       [--pull URL#k=TOKEN] [--cloud-relay URL] [--no-cloud] [--no-open]
+       [--hwaccel none|vaapi|cuda] [--ffmpeg caminho] [--adb caminho] [--version]
 ```
 
 As flags valem só para aquela execução; o que é ajustado no painel fica em

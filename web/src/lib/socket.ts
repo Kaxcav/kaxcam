@@ -93,11 +93,16 @@ export class ReconnectingSocket {
   }
 }
 
-/** `${wss|ws}://${host}${path}`, com `?k=` quando há token (acesso por Wi-Fi). */
+function roomPrefix(): string {
+  const match = /^(\/r\/[0-9a-f]{24})(?:\/|$)/.exec(location.pathname)
+  return match === null ? '' : match[1]
+}
+
+/** `${wss|ws}://${host}${roomPrefix}${path}`, com `?k=` quando há token (acesso por Wi-Fi ou sala na nuvem). */
 export function socketUrl(path: string, token = ''): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
   const query = token === '' ? '' : `?k=${encodeURIComponent(token)}`
-  return `${scheme}://${location.host}${path}${query}`
+  return `${scheme}://${location.host}${roomPrefix()}${path}${query}`
 }
 
 /** Resolve quando o socket abrir; rejeita se ele for fechado antes disso. */

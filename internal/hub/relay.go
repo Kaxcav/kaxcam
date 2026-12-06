@@ -374,14 +374,24 @@ func ParseRelayURL(raw string, fallbackToken string) (RelayTarget, error) {
 	}
 	u.RawQuery = q.Encode()
 
-	if u.Path == "" || u.Path == "/" || u.Path == "/cam" {
+	cleanPath := strings.TrimRight(u.Path, "/")
+	camPath := "/cam"
+	if strings.HasPrefix(cleanPath, "/r/") {
+		parts := strings.Split(strings.Trim(cleanPath, "/"), "/")
+		if len(parts) < 2 || !IsValidRoomID(parts[1]) {
+			return RelayTarget{}, fmt.Errorf("pull: invalid room path %q", u.Path)
+		}
+		roomID := parts[1]
+		u.Path = "/r/" + roomID + "/ws/relay"
+		camPath = "/r/" + roomID + "/cam"
+	} else if cleanPath == "" || cleanPath == "/cam" {
 		u.Path = "/ws/relay"
 	}
 
 	camU := url.URL{
 		Scheme: httpScheme,
 		Host:   u.Host,
-		Path:   "/cam",
+		Path:   camPath,
 	}
 	if tok != "" {
 		camU.Fragment = "k=" + tok
@@ -670,7 +680,11 @@ func (b *PullBridge) runOnce(ctx context.Context) (bool, error) {
 				}
 				needKey = true
 				lastKeyReq = time.Time{}
-				if b.pipe != nil {
+				b.mu.Lock()
+				h := b.hub
+				b.mu.Unlock()
+				localCam := h != nil && h.HasLocalCam()
+				if b.pipe != nil && !localCam {
 					if err := b.pipe.Configure(pipeline.StreamCfg{
 						Codec: msg.Codec,
 						W:     msg.W,
@@ -710,7 +724,10 @@ func (b *PullBridge) runOnce(ctx context.Context) (bool, error) {
 			if !seenPhoneMsg {
 				b.setFallbackActivePhone()
 			}
-			if b.pipe != nil {
+			b.mu.Lock()
+			h := b.hub
+			b.mu.Unlock()
+			if b.pipe != nil && (h == nil || !h.HasLocalCam()) {
 				b.pipe.Feed(key, captureMs, au)
 			}
 		}

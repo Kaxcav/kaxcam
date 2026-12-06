@@ -1,0 +1,237 @@
+name: Release (Windows & Linux)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.2.0)'
+        required: true
+        default: 'v0.2.0'
+
+permissions:
+  contents: write
+
+jobs:
+  linux-x64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Install pnpm & ffmpeg
+        run: |
+          npm install -g pnpm@12.18.0
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Build web & run Go race tests
+        run: |
+          cd web && pnpm install --frozen-lockfile && pnpm build && cd ..
+          go vet ./...
+          go test -count=1 -race ./...
+
+      - name: Package kaxcam-linux-x64.tar.gz
+        shell: bash
+        run: |
+          RAW_TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            RAW_TAG="${{ inputs.tag }}"
+          fi
+          VER="${RAW_TAG#v}"
+          mkdir -p dist/kaxcam-linux-x64
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VER}" -o dist/kaxcam-linux-x64/kaxcam ./cmd/kaxcam
+          install -m755 scripts/setup.sh dist/kaxcam-linux-x64/setup.sh
+          install -m644 scripts/kaxcam.service dist/kaxcam-linux-x64/kaxcam.service
+          cat > dist/kaxcam-linux-x64/LEIAME.txt <<'EOF'
+          kaxcam — Celular Android como webcam no Linux (sem conflito entre amigos)
+
+          1. Crie o dispositivo /dev/video10 uma vez:
+             ./setup.sh
+
+          2. Inicie o kaxcam:
+             ./kaxcam
+
+          3. Abra http://localhost:8787 no navegador, leia o QR Code exclusivo da sua sala
+             no Chrome do celular Android e escolha a câmera "kaxcam" no Discord / Meet / OBS.
+          EOF
+          tar -C dist -czf kaxcam-linux-x64.tar.gz kaxcam-linux-x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaxcam-linux-x64
+          path: kaxcam-linux-x64.tar.gz
+
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Build web & kaxcam.exe
+        shell: pwsh
+        run: |
+          npm install -g pnpm@12.18.0
+          Push-Location web
+          pnpm install --frozen-lockfile
+          pnpm build
+          Pop-Location
+
+          $rawTag = $env:GITHUB_REF_NAME
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") {
+            $rawTag = "${{ inputs.tag }}"
+          }
+          $ver = $rawTag.TrimStart('v')
+
+          New-Item -ItemType Directory -Force -Path dist\kaxcam-windows-x64 | Out-Null
+          $env:CGO_ENABLED = "0"
+          go vet ./...
+          go test -count=1 ./internal/auth ./internal/config ./internal/h264 ./internal/hub ./internal/ivf ./internal/output ./internal/v4l2 ./internal/ws
+          go build -trimpath -ldflags "-s -w -X main.version=$ver" -o dist\kaxcam-windows-x64\kaxcam.exe .\cmd\kaxcam
+
+      - name: Compile DirectShow kaxcam-vcam.dll & vcam_verify.exe (MSVC x64 /MT)
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VSINSTALL=%%i
+          call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat"
+          cl.exe /nologo /std:c++17 /EHsc /W3 /O2 /MT /LD windows\vcam\kaxcam_vcam.cpp /link /DEF:windows\vcam\kaxcam_vcam.def /OUT:dist\kaxcam-windows-x64\kaxcam-vcam.dll
+          cl.exe /nologo /std:c++17 /EHsc /W3 /O2 /MT windows\vcam\vcam_verify.cpp /link /OUT:dist\vcam_verify.exe
+
+      - name: Bundle static ffmpeg.exe (pinned release + SHA-256 verification)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
+          $expectedSha256 = "B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD"
+          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
+          $actualSha256 = (Get-FileHash -Path ffmpeg.zip -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "SHA-256 mismatch for ffmpeg.zip: got $actualSha256, expected $expectedSha256"
+          }
+          Expand-Archive -Path ffmpeg.zip -DestinationPath ffmpeg_tmp
+          $ff = Get-ChildItem -Path ffmpeg_tmp -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          if (-not $ff) { throw "ffmpeg.exe not found in archive" }
+          Copy-Item $ff.FullName -Destination dist\kaxcam-windows-x64\ffmpeg.exe
+          Remove-Item -Recurse -Force ffmpeg.zip, ffmpeg_tmp
+
+      - name: Verify DirectShow registration & end-to-end frame delivery on Windows
+        shell: pwsh
+        run: |
+          $dll = (Resolve-Path "dist\kaxcam-windows-x64\kaxcam-vcam.dll").Path
+          Start-Process -FilePath "regsvr32.exe" -ArgumentList "/s `"$dll`"" -Wait -NoNewWindow
+
+          $cfgDir = Join-Path $env:TEMP "kaxcam-win-ci"
+          New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+          $env:KAXCAM_CONFIG_DIR = $cfgDir
+          $proc = Start-Process -FilePath "dist\kaxcam-windows-x64\kaxcam.exe" -ArgumentList "--device","auto","--no-lan","--no-cloud","--no-open","--port","18795" -PassThru -NoNewWindow
+
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                $h = Invoke-RestMethod -Uri "http://127.0.0.1:18795/healthz" -TimeoutSec 1
+                if ($h.output.device -eq "DirectShow:kaxcam") {
+                  $ready = $true
+                  break
+                }
+              } catch {}
+              Start-Sleep -Milliseconds 200
+            }
+            if (-not $ready) { throw "kaxcam.exe /healthz did not report DirectShow:kaxcam" }
+
+            & .\dist\vcam_verify.exe
+            if ($LASTEXITCODE -ne 0) { throw "vcam_verify.exe failed with exit code $LASTEXITCODE" }
+          } finally {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            Start-Process -FilePath "regsvr32.exe" -ArgumentList "/u /s `"$dll`"" -Wait -NoNewWindow
+          }
+
+      - name: Package kaxcam-windows-x64.zip
+        shell: pwsh
+        run: |
+          Copy-Item windows\instalar-camera.bat -Destination dist\kaxcam-windows-x64\instalar-camera.bat
+          Copy-Item windows\desinstalar-camera.bat -Destination dist\kaxcam-windows-x64\desinstalar-camera.bat
+          @"
+          kaxcam — Celular Android como webcam no Windows 10/11 (sem OBS e sem conflito)
+
+          COMO USAR:
+          1. Extraia todos os arquivos desta pasta juntos (nao rode direto de dentro do .zip).
+          2. Abra o kaxcam.exe (dois cliques):
+             - Na 1a vez o Windows vai pedir permissao de Administrador para registrar a camera "kaxcam" -> clique em Sim.
+             - Seu navegador vai abrir sozinho em http://localhost:8787 com o QR Code exclusivo da sua sala.
+          3. Aponte a camera do celular Android para o QR Code, abra no Chrome e permita o uso da camera.
+          4. No Discord / Meet / OBS / Zoom, selecione a camera "kaxcam" (no Discord, aperte Ctrl+R se ele ja estava aberto).
+
+          Importante: mantenha a janela do kaxcam.exe aberta (ou minimizada) enquanto estiver usando a camera.
+          Para remover a camera virtual do Windows no futuro, clique em desinstalar-camera.bat.
+          "@ | Set-Content -Encoding UTF8 dist\kaxcam-windows-x64\LEIAME.txt
+
+          Compress-Archive -Path dist\kaxcam-windows-x64\* -DestinationPath kaxcam-windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaxcam-windows-x64
+          path: kaxcam-windows-x64.zip
+
+  release:
+    needs: [linux-x64, windows-x64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          cat > release-notes.md <<EOF
+          ## kaxcam ${TAG} — Celular Android como webcam no Windows & Linux (Zero Conflito)
+
+          Cada computador gera automaticamente sua própria **sala criptográfica isolada** — vários amigos podem usar ao mesmo tempo sem conflito entre câmeras e sem precisar instalar OBS ou configurar roteador.
+
+          ### Windows 10 / 11 (\`kaxcam-windows-x64.zip\`)
+          1. Baixe **\`kaxcam-windows-x64.zip\`** abaixo e **extraia a pasta** (não abra de dentro do ZIP).
+          2. Dê dois cliques em **\`kaxcam.exe\`** (aceite a permissão do Windows na 1ª vez para registrar a webcam **\`kaxcam\`** — o \`ffmpeg.exe\` já está incluso).
+          3. O painel abre sozinho em \`http://localhost:8787\`: leia o **QR Code** com o celular Android no Chrome e permita a câmera.
+          4. No **Discord** (aperte \`Ctrl + R\` se já estava aberto), escolha a câmera **\`kaxcam\`**.
+
+          ### Linux (\`kaxcam-linux-x64.tar.gz\`)
+          1. Extraia o arquivo: \`tar -xzf kaxcam-linux-x64.tar.gz && cd kaxcam-linux-x64\`
+          2. Rode \`./setup.sh\` uma vez (cria o \`/dev/video10\`) e depois \`./kaxcam\`.
+          3. Abra \`http://localhost:8787\` e leia o QR Code no Chrome do celular.
+          EOF
+
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" \
+              artifacts/kaxcam-windows-x64/kaxcam-windows-x64.zip \
+              artifacts/kaxcam-linux-x64/kaxcam-linux-x64.tar.gz \
+              --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release edit "${TAG}" --notes-file release-notes.md --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${TAG}" \
+              artifacts/kaxcam-windows-x64/kaxcam-windows-x64.zip \
+              artifacts/kaxcam-linux-x64/kaxcam-linux-x64.tar.gz \
+              --title "kaxcam ${TAG} (Windows & Linux)" \
+              --notes-file release-notes.md \
+              --repo "${GITHUB_REPOSITORY}"
+          fi

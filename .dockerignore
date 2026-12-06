@@ -1,7 +1,10 @@
 .git
+.github
 bin
+dist
+windows
 web/node_modules
 web/dist/*
 !web/dist/.gitkeep
 *.yuv
-docs/superpowers
+docs

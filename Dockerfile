@@ -13,7 +13,7 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY web/embed.go ./web/embed.go
 COPY --from=web-builder /src/web/dist ./web/dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o /out/kaxcam ./cmd/kaxcam
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=0.2.0" -o /out/kaxcam ./cmd/kaxcam
 
 FROM debian:trixie-slim
 RUN apt-get update \
@@ -24,4 +24,4 @@ COPY --from=go-builder /out/kaxcam /usr/local/bin/kaxcam
 USER kaxcam
 ENV KAXCAM_HTTP_HOST=0.0.0.0
 EXPOSE 8787
-ENTRYPOINT ["kaxcam", "--device", "none", "--no-lan"]
+ENTRYPOINT ["kaxcam", "--device", "none", "--no-lan", "--no-cloud"]

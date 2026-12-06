@@ -32,6 +32,7 @@ type PreviewProvider interface {
 // Options configures the HTTP and optional HTTPS servers.
 type Options struct {
 	Hub      *hub.Hub
+	Rooms    *hub.RoomRegistry
 	Preview  PreviewProvider
 	Token    string
 	Dist     fs.FS
@@ -43,9 +44,11 @@ type Options struct {
 
 // Server serves the SPA, WebSockets, preview streams, and health endpoint.
 type Server struct {
-	opts    Options
-	logger  *slog.Logger
-	handler http.Handler
+	opts      Options
+	rooms     *hub.RoomRegistry
+	ownsRooms bool
+	logger    *slog.Logger
+	handler   http.Handler
 
 	httpSrv *http.Server
 	tlsSrv  *http.Server
@@ -62,10 +65,18 @@ func New(opts Options) *Server {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
+	rooms := opts.Rooms
+	ownsRooms := false
+	if rooms == nil {
+		rooms = hub.NewRoomRegistry(hub.RoomOptions{Logger: opts.Logger})
+		ownsRooms = true
+	}
 	s := &Server{
-		opts:   opts,
-		logger: opts.Logger,
-		stopCh: make(chan struct{}),
+		opts:      opts,
+		rooms:     rooms,
+		ownsRooms: ownsRooms,
+		logger:    opts.Logger,
+		stopCh:    make(chan struct{}),
 	}
 	s.handler = s.buildHandler()
 	return s
@@ -176,6 +187,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s.opts.Hub != nil {
 		_ = s.opts.Hub.Close()
 	}
+	if s.ownsRooms && s.rooms != nil {
+		_ = s.rooms.Close()
+	}
 
 	s.mu.Lock()
 	httpSrv := s.httpSrv
@@ -202,6 +216,8 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("GET /ws/cam", s.requireAuth(s.opts.Hub.ServeCam))
 	mux.HandleFunc("GET /ws/ctl", s.requireAuth(s.opts.Hub.ServeCtl))
 	mux.HandleFunc("GET /ws/relay", s.requireAuth(s.opts.Hub.ServeRelay))
+	mux.HandleFunc("GET /r/{room}/cam", s.handleRoomCamPage)
+	mux.HandleFunc("GET /r/{room}/ws/{endpoint}", s.handleRoomWS)
 	mux.HandleFunc("GET /preview.jpg", s.requireAuth(s.handlePreviewJPG))
 	mux.HandleFunc("GET /preview.mjpg", s.requireAuth(s.handlePreviewMJPEG))
 	mux.HandleFunc("/", s.handleStatic)
@@ -229,6 +245,23 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(s.opts.Hub.Health())
+}
+
+func (s *Server) handleRoomCamPage(w http.ResponseWriter, r *http.Request) {
+	roomID := r.PathValue("room")
+	if !hub.IsValidRoomID(roomID) {
+		http.NotFound(w, r)
+		return
+	}
+	s.serveIndex(w, r)
+}
+
+func (s *Server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
+	if s.rooms == nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.rooms.ServeRoom(w, r, r.PathValue("room"), r.PathValue("endpoint"))
 }
 
 func (s *Server) handlePreviewJPG(w http.ResponseWriter, _ *http.Request) {

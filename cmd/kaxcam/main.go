@@ -29,7 +29,11 @@ import (
 	"github.com/Kaxcav/kaxcam/web"
 )
 
-var version = "0.1.0"
+const (
+	defaultCloudRelayBase = "https://kaxcam-production.up.railway.app"
+)
+
+var version = "0.2.0"
 
 func main() {
 	sigCh := make(chan os.Signal, 2)
@@ -55,20 +59,30 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 		defaultHost = "127.0.0.1"
 	}
 	defaultPull := strings.TrimSpace(os.Getenv("KAXCAM_PULL_URL"))
+	defaultCloudURL := strings.TrimSpace(os.Getenv("KAXCAM_CLOUD_URL"))
+	if defaultCloudURL == "" {
+		defaultCloudURL = defaultCloudRelayBase
+	}
+	defaultNoCloud := os.Getenv("KAXCAM_NO_CLOUD") == "1"
+	defaultNoOpen := os.Getenv("KAXCAM_NO_OPEN") == "1"
 
 	var (
-		deviceFlag   = fsFlags.String("device", "auto", "dispositivo de saída: auto, /dev/videoN, file:PATH ou none")
-		sizeFlag     = fsFlags.String("size", "", "resolução de saída WxH (ex: 1920x1080)")
-		fpsFlag      = fsFlags.Int("fps", 0, "fps de saída (30 ou 60)")
-		httpHostFlag = fsFlags.String("http-host", defaultHost, "endereço de escuta HTTP (padrão 127.0.0.1; 0.0.0.0 em container)")
-		portFlag     = fsFlags.Int("port", defaultPort, "porta HTTP local (127.0.0.1)")
-		tlsPortFlag  = fsFlags.Int("tls-port", 8788, "porta HTTPS na LAN (0.0.0.0)")
-		noLanFlag    = fsFlags.Bool("no-lan", false, "desabilita listener HTTPS na LAN")
-		pullFlag     = fsFlags.String("pull", defaultPull, "URL de um relay remoto (ex: https://app.up.railway.app#k=TOKEN) para puxar o stream")
-		hwaccelFlag  = fsFlags.String("hwaccel", "none", "aceleração de decode: none, vaapi ou cuda")
-		ffmpegFlag   = fsFlags.String("ffmpeg", "", "caminho do binário ffmpeg")
-		adbFlag      = fsFlags.String("adb", "", "caminho do binário adb")
-		verFlag      = fsFlags.Bool("version", false, "imprime a versão e sai")
+		deviceFlag     = fsFlags.String("device", "auto", "dispositivo de saída: auto, /dev/videoN, file:PATH ou none")
+		sizeFlag       = fsFlags.String("size", "", "resolução de saída WxH (ex: 1920x1080)")
+		fpsFlag        = fsFlags.Int("fps", 0, "fps de saída (30 ou 60)")
+		httpHostFlag   = fsFlags.String("http-host", defaultHost, "endereço de escuta HTTP (padrão 127.0.0.1; 0.0.0.0 em container)")
+		portFlag       = fsFlags.Int("port", defaultPort, "porta HTTP local (127.0.0.1)")
+		tlsPortFlag    = fsFlags.Int("tls-port", 8788, "porta HTTPS na LAN (0.0.0.0)")
+		noLanFlag      = fsFlags.Bool("no-lan", false, "desabilita listener HTTPS na LAN")
+		pullFlag       = fsFlags.String("pull", defaultPull, "URL de um relay remoto (ex: https://app.up.railway.app#k=TOKEN) para puxar o stream")
+		cloudURLFlag   = fsFlags.String("cloud-url", defaultCloudURL, "URL base para sala isolada automática na nuvem")
+		cloudRelayFlag = fsFlags.String("cloud-relay", "", "alias para --cloud-url")
+		noCloudFlag    = fsFlags.Bool("no-cloud", defaultNoCloud, "desabilita sala automática na nuvem")
+		noOpenFlag     = fsFlags.Bool("no-open", defaultNoOpen, "não abre o navegador automaticamente no Windows")
+		hwaccelFlag    = fsFlags.String("hwaccel", "none", "aceleração de decode: none, vaapi ou cuda")
+		ffmpegFlag     = fsFlags.String("ffmpeg", "", "caminho do binário ffmpeg")
+		adbFlag        = fsFlags.String("adb", "", "caminho do binário adb")
+		verFlag        = fsFlags.Bool("version", false, "imprime a versão e sai")
 	)
 
 	if err := fsFlags.Parse(args); err != nil {
@@ -96,10 +110,7 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	ffmpegCmd := *ffmpegFlag
-	if ffmpegCmd == "" {
-		ffmpegCmd = "ffmpeg"
-	}
+	ffmpegCmd := resolveBundledBinary(*ffmpegFlag, "ffmpeg")
 	ffmpegPath, err := exec.LookPath(ffmpegCmd)
 	if err != nil {
 		logger.Error("ffmpeg não encontrado no PATH; instale o ffmpeg (ex: sudo ./scripts/setup.sh)", "ffmpeg", ffmpegCmd, "err", err)
@@ -131,6 +142,8 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 		return 1
 	}
 	cfg.Settings = runtimeSettings
+
+	ensurePlatformCameraRegistered(*deviceFlag, logger)
 
 	sink, sinkInfo, initErr, err := openConfiguredSink(*deviceFlag, runtimeSettings.OutWidth, runtimeSettings.OutHeight, runtimeSettings.OutFPS, logger)
 	if err != nil {
@@ -184,8 +197,16 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 		Logger: logger,
 	})
 
-	if strings.TrimSpace(*pullFlag) != "" {
-		pb, err := hub.NewPullBridge(*pullFlag, cfg.Token, pipe, logger)
+	cloudBase := strings.TrimSpace(*cloudURLFlag)
+	if strings.TrimSpace(*cloudRelayFlag) != "" {
+		cloudBase = strings.TrimSpace(*cloudRelayFlag)
+	}
+	effectivePull := strings.TrimSpace(*pullFlag)
+	if effectivePull == "" && !*noCloudFlag && !*noLanFlag && *deviceFlag != "none" && cloudBase != "" {
+		effectivePull = hub.BuildCloudRoomRelayURL(cloudBase, cfg.Token)
+	}
+	if effectivePull != "" {
+		pb, err := hub.NewPullBridge(effectivePull, cfg.Token, pipe, logger)
 		if err != nil {
 			logger.Error("URL inválida em --pull", "err", err)
 			_ = pipe.Close()
@@ -232,7 +253,7 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 	})
 
 	adbMon := adb.New(adb.Options{
-		ADBPath: *adbFlag,
+		ADBPath: resolveBundledBinary(*adbFlag, "adb"),
 		Port:    *portFlag,
 		AutoOpen: func() bool {
 			return h.StateSnapshot().Settings.AutoOpen
@@ -292,6 +313,8 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 		"lan", lanURLs,
 		"device", sinkInfo.Device,
 	)
+
+	openBrowserOnStartup(fmt.Sprintf("http://localhost:%d", *portFlag), *noOpenFlag || *noLanFlag, logger)
 
 	<-sigCh
 	logger.Info("encerrando kaxcam")

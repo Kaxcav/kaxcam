@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -142,6 +143,12 @@ func TestCLIStartupEndpointsAndSIGTERM(t *testing.T) {
 	}
 	if img.Bounds().Dx() != 960 || img.Bounds().Dy() != 540 {
 		t.Fatalf("standby JPEG dimensions = %v, want 960x540", img.Bounds())
+	}
+
+	if runtime.GOOS == "windows" {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+		return
 	}
 
 	// Send SIGTERM and verify exit 0 in < 2s.

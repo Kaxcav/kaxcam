@@ -269,6 +269,13 @@ func (h *Hub) SetPullBridge(b *PullBridge) {
 	h.NotifyChange()
 }
 
+// HasLocalCam reports whether a phone is currently connected directly to this Hub (/ws/cam).
+func (h *Hub) HasLocalCam() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.cam != nil
+}
+
 func (h *Hub) setRemotePhoneState(phone PhoneState, clockOffset float64, hasClock bool) {
 	h.mu.Lock()
 	h.remotePhone = clonePhoneState(phone)

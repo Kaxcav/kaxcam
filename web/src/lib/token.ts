@@ -7,9 +7,14 @@ const STORAGE_KEY = 'kaxcam.k'
 const TOKEN_RE = /^[A-Za-z0-9_-]{1,256}$/
 let memoryToken = ''
 
+function storageKey(): string {
+  const match = /^\/r\/([0-9a-f]{24})(?:\/|$)/.exec(location.pathname)
+  return match === null ? STORAGE_KEY : `${STORAGE_KEY}.${match[1]}`
+}
+
 function readStored(): string {
   try {
-    return localStorage.getItem(STORAGE_KEY) ?? memoryToken
+    return localStorage.getItem(storageKey()) ?? memoryToken
   } catch {
     return memoryToken
   }
@@ -18,7 +23,7 @@ function readStored(): string {
 function store(token: string): void {
   memoryToken = token
   try {
-    localStorage.setItem(STORAGE_KEY, token)
+    localStorage.setItem(storageKey(), token)
   } catch {
     return
   }
