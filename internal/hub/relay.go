@@ -20,9 +20,32 @@ import (
 
 const (
 	relaySendQueueCap = 32
-	pullPingInterval  = 15 * time.Second
+	pullPingInterval  = 5 * time.Second
 	pullReadTimeout   = 35 * time.Second
 )
+
+var cameraPatchKeys = []string{
+	"camera",
+	"facing",
+	"width",
+	"height",
+	"fps",
+	"bitrate",
+	"codec",
+}
+
+func filterCameraPatch(patch map[string]json.RawMessage) map[string]json.RawMessage {
+	if len(patch) == 0 {
+		return nil
+	}
+	out := make(map[string]json.RawMessage)
+	for _, k := range cameraPatchKeys {
+		if raw, ok := patch[k]; ok {
+			out[k] = raw
+		}
+	}
+	return out
+}
 
 type relayFrame struct {
 	op   ws.Opcode
@@ -35,15 +58,112 @@ type relayClient struct {
 	done   chan struct{}
 }
 
-// ServeRelay streams encoded camera access units (/ws/relay) to authenticated PC pull clients
-// so a local Linux machine can feed /dev/video10 directly from a cloud/Railway kaxcam instance
-// without re-encoding or self-signed TLS prompts.
+type relayPhoneWire struct {
+	Connected bool            `json:"connected"`
+	Via       string          `json:"via"`
+	Remote    string          `json:"remote"`
+	UA        string          `json:"ua"`
+	Cameras   []Camera        `json:"cameras"`
+	Caps      map[string]any  `json:"caps"`
+	Current   map[string]any  `json:"current"`
+	Stats     json.RawMessage `json:"stats"`
+}
+
+func (h *Hub) buildRelayPhoneMsg() ([]byte, bool) {
+	h.mu.Lock()
+	phone := clonePhoneState(h.phone)
+	var clockOff float64
+	hasClock := false
+	if len(h.clockSamples) > 0 {
+		best := h.clockSamples[0]
+		for _, s := range h.clockSamples[1:] {
+			if s.rtt < best.rtt {
+				best = s
+			}
+		}
+		clockOff = best.offset
+		hasClock = true
+	}
+	h.mu.Unlock()
+
+	msg := struct {
+		Type        string     `json:"t"`
+		Phone       PhoneState `json:"phone"`
+		ClockOffset float64    `json:"clockOffset"`
+		HasClock    bool       `json:"hasClock"`
+	}{
+		Type:        "phone",
+		Phone:       phone,
+		ClockOffset: clockOff,
+		HasClock:    hasClock,
+	}
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return nil, false
+	}
+	return b, true
+}
+
+func (h *Hub) broadcastRelayPhone() {
+	b, ok := h.buildRelayPhoneMsg()
+	if !ok {
+		return
+	}
+	h.broadcastRelayText(b)
+}
+
+func (h *Hub) applyRemoteCamSet(patch map[string]json.RawMessage, track map[string]any) {
+	camPatch := filterCameraPatch(patch)
+	if len(camPatch) == 0 && track == nil {
+		return
+	}
+
+	h.mu.Lock()
+	prev := h.cfg.Settings.Clone()
+	next := prev.Clone()
+	if len(camPatch) > 0 {
+		if _, err := next.Patch(camPatch); err != nil {
+			h.mu.Unlock()
+			return
+		}
+	}
+	if track != nil {
+		if next.Track == nil {
+			next.Track = map[string]any{}
+		}
+		for k, v := range track {
+			if v == nil {
+				delete(next.Track, k)
+			} else {
+				next.Track[k] = v
+			}
+		}
+	}
+	h.cfg.Settings = next
+	if len(camPatch) > 0 && h.cfg.Dir != "" {
+		_ = h.cfg.Save()
+	}
+	sess := h.cam
+	h.mu.Unlock()
+
+	if sess != nil {
+		_ = sess.conn.WriteJSON(struct {
+			Type     string `json:"t"`
+			Settings any    `json:"settings"`
+		}{Type: "settings", Settings: next})
+	}
+	h.NotifyChange()
+}
+
+// ServeRelay streams encoded camera access units (/ws/relay) and bidirectional phone telemetry/controls
+// to authenticated PC pull clients so a local Linux machine can feed /dev/video10 directly from a
+// cloud/Railway kaxcam instance without re-encoding or self-signed TLS prompts.
 func (h *Hub) ServeRelay(w http.ResponseWriter, r *http.Request) {
 	conn, err := ws.Upgrade(w, r)
 	if err != nil {
 		return
 	}
-	conn.SetReadLimit(64 << 10)
+	conn.SetReadLimit(256 << 10)
 
 	rc := &relayClient{
 		conn:   conn,
@@ -61,6 +181,9 @@ func (h *Hub) ServeRelay(w http.ResponseWriter, r *http.Request) {
 	initCfg := slices.Clone(h.lastCamConfig)
 	h.mu.Unlock()
 
+	if phonePayload, ok := h.buildRelayPhoneMsg(); ok {
+		rc.sendCh <- relayFrame{op: ws.OpText, data: phonePayload}
+	}
 	if len(initCfg) > 0 {
 		rc.sendCh <- relayFrame{op: ws.OpText, data: initCfg}
 		h.RequestKey()
@@ -85,8 +208,10 @@ func (h *Hub) ServeRelay(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var msg struct {
-			T  string  `json:"t"`
-			TS float64 `json:"ts"`
+			T     string                     `json:"t"`
+			TS    float64                    `json:"ts"`
+			Patch map[string]json.RawMessage `json:"patch"`
+			Track map[string]any             `json:"track"`
 		}
 		if err := json.Unmarshal(payload, &msg); err != nil {
 			continue
@@ -95,13 +220,17 @@ func (h *Hub) ServeRelay(w http.ResponseWriter, r *http.Request) {
 		case "key":
 			h.RequestKey()
 		case "ping":
+			nowMs := float64(time.Now().UnixNano()) / 1e6
 			pong, err := json.Marshal(struct {
 				Type string  `json:"t"`
 				TS   float64 `json:"ts"`
-			}{Type: "pong", TS: msg.TS})
+				Now  float64 `json:"now"`
+			}{Type: "pong", TS: msg.TS, Now: nowMs})
 			if err == nil {
 				rc.enqueueControl(pong)
 			}
+		case "set":
+			h.applyRemoteCamSet(msg.Patch, msg.Track)
 		}
 	}
 }
@@ -110,7 +239,6 @@ func (rc *relayClient) enqueueControl(data []byte) {
 	select {
 	case rc.sendCh <- relayFrame{op: ws.OpText, data: data}:
 	default:
-		// Drop one queued frame so control message is never lost.
 		select {
 		case <-rc.sendCh:
 		default:
@@ -180,7 +308,6 @@ func (h *Hub) broadcastRelayBinary(payload []byte) {
 		select {
 		case rc.sendCh <- relayFrame{op: ws.OpBinary, data: cp}:
 		default:
-			// Slow relay consumer: drain queued frames, tell client to resync, and ask phone for keyframe.
 			for {
 				select {
 				case <-rc.sendCh:
@@ -198,25 +325,29 @@ func (h *Hub) broadcastRelayBinary(payload []byte) {
 	}
 }
 
-// RelayTarget Holds a resolved WebSocket relay endpoint and bearer/query token.
+// RelayTarget holds a resolved WebSocket relay endpoint, bearer/query token, and public /cam URL.
 type RelayTarget struct {
-	WSURL string
-	Token string
+	WSURL  string
+	CamURL string
+	Token  string
 }
 
 // ParseRelayURL converts a dashboard/cam/ws URL (e.g. https://app.up.railway.app#k=TOKEN)
-// into the canonical /ws/relay WebSocket URL.
+// into the canonical /ws/relay WebSocket URL and companion /cam#k=TOKEN URL.
 func ParseRelayURL(raw string, fallbackToken string) (RelayTarget, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return RelayTarget{}, fmt.Errorf("pull: invalid url: %w", err)
 	}
 
+	httpScheme := "https"
 	switch strings.ToLower(u.Scheme) {
 	case "https", "wss":
 		u.Scheme = "wss"
+		httpScheme = "https"
 	case "http", "ws":
 		u.Scheme = "ws"
+		httpScheme = "http"
 	default:
 		return RelayTarget{}, fmt.Errorf("pull: unsupported url scheme %q (use https:// or wss://)", u.Scheme)
 	}
@@ -247,20 +378,33 @@ func ParseRelayURL(raw string, fallbackToken string) (RelayTarget, error) {
 		u.Path = "/ws/relay"
 	}
 
+	camU := url.URL{
+		Scheme: httpScheme,
+		Host:   u.Host,
+		Path:   "/cam",
+	}
+	if tok != "" {
+		camU.Fragment = "k=" + tok
+	}
+
 	return RelayTarget{
-		WSURL: u.String(),
-		Token: tok,
+		WSURL:  u.String(),
+		CamURL: camU.String(),
+		Token:  tok,
 	}, nil
 }
 
-// PullBridge connects outbound to a remote /ws/relay endpoint and feeds the local Pipeline.
+// PullBridge connects outbound to a remote /ws/relay endpoint, feeds the local Pipeline,
+// and synchronizes remote PhoneState + camera controls with the local Hub.
 type PullBridge struct {
 	target RelayTarget
 	pipe   Pipeline
 	logger *slog.Logger
 
-	mu   sync.Mutex
-	conn *ws.Conn
+	mu           sync.Mutex
+	hub          *Hub
+	conn         *ws.Conn
+	clockSamples []clockSample
 }
 
 // NewPullBridge validates rawURL and constructs a PullBridge.
@@ -279,6 +423,33 @@ func NewPullBridge(rawURL, fallbackToken string, pipe Pipeline, logger *slog.Log
 	}, nil
 }
 
+// CamURL returns the public /cam#k=TOKEN URL corresponding to this relay target.
+func (b *PullBridge) CamURL() string {
+	return b.target.CamURL
+}
+
+func (b *PullBridge) setHub(h *Hub) {
+	b.mu.Lock()
+	b.hub = h
+	b.mu.Unlock()
+}
+
+// ClockOffset returns the minimum-RTT clock offset (relayServerMs - localMs).
+func (b *PullBridge) ClockOffset() (float64, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.clockSamples) == 0 {
+		return 0, false
+	}
+	best := b.clockSamples[0]
+	for _, s := range b.clockSamples[1:] {
+		if s.rtt < best.rtt {
+			best = s
+		}
+	}
+	return best.offset, true
+}
+
 // RequestKey forwards a keyframe request to the remote relay server if connected.
 func (b *PullBridge) RequestKey() {
 	b.mu.Lock()
@@ -290,6 +461,25 @@ func (b *PullBridge) RequestKey() {
 	_ = conn.WriteJSON(struct {
 		Type string `json:"t"`
 	}{Type: "key"})
+}
+
+// ForwardSet sends camera settings/track updates to the remote relay server.
+func (b *PullBridge) ForwardSet(patch map[string]json.RawMessage, track map[string]any) {
+	b.mu.Lock()
+	conn := b.conn
+	b.mu.Unlock()
+	if conn == nil {
+		return
+	}
+	_ = conn.WriteJSON(struct {
+		Type  string                     `json:"t"`
+		Patch map[string]json.RawMessage `json:"patch,omitempty"`
+		Track map[string]any             `json:"track,omitempty"`
+	}{
+		Type:  "set",
+		Patch: patch,
+		Track: track,
+	})
 }
 
 // Run maintains the outbound WebSocket relay connection with exponential backoff until ctx is canceled.
@@ -330,6 +520,14 @@ func (b *PullBridge) Run(ctx context.Context) {
 	}
 }
 
+func (b *PullBridge) sendPing(conn *ws.Conn) error {
+	ts := float64(time.Now().UnixNano()) / 1e6
+	return conn.WriteJSON(struct {
+		Type string  `json:"t"`
+		TS   float64 `json:"ts"`
+	}{Type: "ping", TS: ts})
+}
+
 func (b *PullBridge) runOnce(ctx context.Context) (bool, error) {
 	headers := make(http.Header)
 	if b.target.Token != "" {
@@ -347,9 +545,11 @@ func (b *PullBridge) runOnce(ctx context.Context) (bool, error) {
 
 	b.mu.Lock()
 	b.conn = conn
+	b.clockSamples = nil
 	b.mu.Unlock()
 
 	b.logger.Info("pull: conectado ao relay remoto")
+	_ = b.sendPing(conn)
 
 	stopPing := make(chan struct{})
 	go func() {
@@ -370,11 +570,7 @@ func (b *PullBridge) runOnce(ctx context.Context) (bool, error) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				ts := float64(time.Now().UnixNano()) / 1e6
-				if err := conn.WriteJSON(struct {
-					Type string  `json:"t"`
-					TS   float64 `json:"ts"`
-				}{Type: "ping", TS: ts}); err != nil {
+				if err := b.sendPing(conn); err != nil {
 					return
 				}
 			}
@@ -383,14 +579,20 @@ func (b *PullBridge) runOnce(ctx context.Context) (bool, error) {
 
 	needKey := true
 	lastKeyReq := time.Time{}
+	seenPhoneMsg := false
 
 	defer func() {
 		close(stopPing)
 		b.mu.Lock()
 		if b.conn == conn {
 			b.conn = nil
+			b.clockSamples = nil
 		}
+		h := b.hub
 		b.mu.Unlock()
+		if h != nil {
+			h.setRemotePhoneState(emptyPhoneState(), 0, false)
+		}
 		_ = conn.Close(ws.CloseNormalClosure, "")
 	}()
 
@@ -403,19 +605,63 @@ func (b *PullBridge) runOnce(ctx context.Context) (bool, error) {
 
 		switch op {
 		case ws.OpText:
-			var msg struct {
-				T       string `json:"t"`
-				Codec   string `json:"codec"`
-				W       int    `json:"w"`
-				H       int    `json:"h"`
-				FPS     int    `json:"fps"`
-				Bitrate int    `json:"bitrate"`
+			var env struct {
+				T string `json:"t"`
 			}
-			if err := json.Unmarshal(payload, &msg); err != nil {
+			if err := json.Unmarshal(payload, &env); err != nil {
 				continue
 			}
-			switch msg.T {
+			switch env.T {
+			case "phone":
+				var msg struct {
+					Phone       relayPhoneWire `json:"phone"`
+					ClockOffset float64        `json:"clockOffset"`
+					HasClock    bool           `json:"hasClock"`
+				}
+				if err := json.Unmarshal(payload, &msg); err != nil {
+					continue
+				}
+				seenPhoneMsg = true
+				ps := decodeRelayPhone(msg.Phone)
+				b.mu.Lock()
+				h := b.hub
+				b.mu.Unlock()
+				if h != nil {
+					h.setRemotePhoneState(ps, msg.ClockOffset, msg.HasClock)
+				}
+
+			case "pong":
+				var msg struct {
+					TS  float64 `json:"ts"`
+					Now float64 `json:"now"`
+				}
+				if err := json.Unmarshal(payload, &msg); err != nil || msg.TS <= 0 || msg.Now <= 0 {
+					continue
+				}
+				nowLocal := float64(time.Now().UnixNano()) / 1e6
+				rtt := nowLocal - msg.TS
+				if rtt >= 0 && rtt <= 30_000 {
+					offset := msg.Now - (msg.TS + rtt/2)
+					b.mu.Lock()
+					b.clockSamples = append(b.clockSamples, clockSample{rtt: rtt, offset: offset})
+					if len(b.clockSamples) > clockSampleWindow {
+						copy(b.clockSamples, b.clockSamples[len(b.clockSamples)-clockSampleWindow:])
+						b.clockSamples = b.clockSamples[:clockSampleWindow]
+					}
+					b.mu.Unlock()
+				}
+
 			case "config":
+				var msg struct {
+					Codec   string `json:"codec"`
+					W       int    `json:"w"`
+					H       int    `json:"h"`
+					FPS     int    `json:"fps"`
+					Bitrate int    `json:"bitrate"`
+				}
+				if err := json.Unmarshal(payload, &msg); err != nil {
+					continue
+				}
 				if !slices.Contains([]string{"h264", "vp9", "vp8"}, msg.Codec) || msg.W <= 0 || msg.H <= 0 {
 					continue
 				}
@@ -434,6 +680,10 @@ func (b *PullBridge) runOnce(ctx context.Context) (bool, error) {
 						b.logger.Warn("pull: falha ao configurar pipeline", "err", err)
 					}
 				}
+				if !seenPhoneMsg {
+					b.setFallbackActivePhone()
+				}
+
 			case "resync":
 				needKey = true
 				b.RequestKey()
@@ -457,9 +707,54 @@ func (b *PullBridge) runOnce(ctx context.Context) (bool, error) {
 				}
 				needKey = false
 			}
+			if !seenPhoneMsg {
+				b.setFallbackActivePhone()
+			}
 			if b.pipe != nil {
 				b.pipe.Feed(key, captureMs, au)
 			}
 		}
 	}
+}
+
+func (b *PullBridge) setFallbackActivePhone() {
+	b.mu.Lock()
+	h := b.hub
+	b.mu.Unlock()
+	if h == nil {
+		return
+	}
+	ps := emptyPhoneState()
+	ps.Connected = true
+	ps.Via = "cloud"
+	h.setRemotePhoneState(ps, 0, false)
+}
+
+func decodeRelayPhone(w relayPhoneWire) PhoneState {
+	ps := emptyPhoneState()
+	ps.Connected = w.Connected
+	if w.Connected {
+		ps.Via = "cloud"
+	} else {
+		ps.Via = w.Via
+	}
+	ps.Remote = w.Remote
+	ps.UA = w.UA
+	if w.Cameras != nil {
+		ps.Cameras = w.Cameras
+	}
+	if w.Caps != nil {
+		ps.Caps = w.Caps
+	}
+	if w.Current != nil {
+		ps.Current = w.Current
+	}
+	trimmed := strings.TrimSpace(string(w.Stats))
+	if len(trimmed) > 2 && trimmed != "null" {
+		var st PhoneStats
+		if err := json.Unmarshal(w.Stats, &st); err == nil {
+			ps.Stats = &st
+		}
+	}
+	return ps
 }

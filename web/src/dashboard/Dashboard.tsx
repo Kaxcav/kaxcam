@@ -35,13 +35,14 @@ function overall(state: CtlSnapshot['state'], status: SocketStatus): { label: st
   if (state === null) {
     return { label: 'conectando', live: false }
   }
+  const hasFrames = state.pipeline.fpsOut > 0
   if (state.output.state === 'none') {
-    if (state.phone.connected && state.pipeline.fpsOut > 0) {
+    if ((state.phone.connected || hasFrames) && hasFrames) {
       return { label: 'AO VIVO', live: true }
     }
     return { label: 'sem dispositivo', live: false }
   }
-  if (state.output.state === 'live' && state.phone.connected) {
+  if (state.output.state === 'live' || (state.output.state === 'hold' && hasFrames)) {
     return { label: 'AO VIVO', live: true }
   }
   return { label: state.phone.connected ? 'celular sem vídeo' : 'aguardando celular', live: false }
@@ -62,7 +63,11 @@ function Header({ state, status }: { state: CtlSnapshot['state']; status: Socket
           <span>
             {state.output.w}×{state.output.h} · {state.output.fps} fps
           </span>
-          <span>{OUTPUT_LABEL[state.output.state] ?? state.output.state}</span>
+          <span>
+            {state.output.state === 'hold' && state.pipeline.fpsOut > 0
+              ? OUTPUT_LABEL.live
+              : (OUTPUT_LABEL[state.output.state] ?? state.output.state)}
+          </span>
         </div>
       )}
     </header>

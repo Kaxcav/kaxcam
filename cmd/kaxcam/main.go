@@ -202,6 +202,8 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 
 	if pubCamURL := resolvePublicCamURL(cfg.Token); pubCamURL != "" {
 		lanURLs = append(lanURLs, pubCamURL)
+	} else if pullBridge != nil && pullBridge.CamURL() != "" {
+		lanURLs = append(lanURLs, pullBridge.CamURL())
 	}
 
 	if !*noLanFlag {
@@ -239,6 +241,9 @@ func run(args []string, sigCh <-chan os.Signal, stdout, stderr io.Writer) int {
 		Logger:   logger,
 	})
 	h.SetADB(adbAdapter{m: adbMon})
+	if pullBridge != nil {
+		h.SetPullBridge(pullBridge)
+	}
 	adbMon.Start(context.Background())
 
 	distFS, err := fs.Sub(web.Dist, "dist")

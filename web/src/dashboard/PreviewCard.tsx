@@ -63,8 +63,13 @@ export function PreviewCard({
 
   const output = state?.output
   const connected = state?.phone.connected ?? false
-  const live = output?.state === 'live' || (output?.state === 'none' && connected && (state?.pipeline.fpsOut ?? 0) > 0)
-  const snapshotKey = output === undefined ? '' : `${output.state}|${output.w}x${output.h}|${connected}|${live}|${settled}`
+  const hasFrames = (state?.pipeline.fpsOut ?? 0) > 0
+  const live =
+    output?.state === 'live' ||
+    (output?.state === 'hold' && (connected || hasFrames)) ||
+    (output?.state === 'none' && connected && hasFrames)
+  const restMode = live ? 'live' : (output?.state ?? '')
+  const snapshotKey = output === undefined ? '' : `${restMode}|${output.w}x${output.h}|${connected}|${settled}`
   const streamFailed = streamFailedAt === streamKey
   const snapshotFailed = snapshotFailedAt === snapshotKey
 
@@ -141,9 +146,9 @@ export function PreviewCard({
         {stale && <div className="absolute inset-0 grid place-items-center text-sm text-foreground">reconectando…</div>}
 
         <div className="absolute inset-x-0 bottom-0 flex flex-wrap gap-x-4 gap-y-1 bg-black/70 px-3 py-1.5 text-xs text-foreground">
-          <Readout label="ponta a ponta" value={live ? formatMs(state?.pipeline.e2eMs ?? 0) : '—'} />
+          <Readout label="ponta a ponta" value={live && (state?.pipeline.e2eMs ?? 0) > 0 ? formatMs(state?.pipeline.e2eMs ?? 0) : '—'} />
           <Readout label="saída" value={live ? formatFps(state?.pipeline.fpsOut ?? 0) : '—'} />
-          <Readout label="bitrate" value={connected ? formatBitrate(stats.kbps ?? 0) : '—'} />
+          <Readout label="bitrate" value={connected && stats.kbps !== undefined ? formatBitrate(stats.kbps) : '—'} />
         </div>
       </div>
     </Card>

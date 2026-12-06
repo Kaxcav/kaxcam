@@ -96,17 +96,30 @@ func TestRelayAndPullBridgeEndToEnd(t *testing.T) {
 	defer camConn.Close(ws.CloseNormalClosure, "")
 
 	if err := camConn.WriteJSON(map[string]any{
+		"t": "hello", "ua": "AndroidTest/1.0",
+		"cameras": []map[string]any{{"id": "cam-back", "label": "Back Camera", "facing": "environment"}},
+	}); err != nil {
+		t.Fatalf("write hello: %v", err)
+	}
+	if err := camConn.WriteJSON(map[string]any{
 		"t": "config", "codec": "h264", "w": 1920, "h": 1080, "fps": 30, "bitrate": 8000000,
 	}); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 
-	// Start PC PullBridge against the HTTP test server URL with #k=tok.
+	// Start PC PullBridge + local Hub against the HTTP test server URL with #k=tok.
 	localPipe := &recordingPipeline{}
+	localHub := New(Options{
+		Config:   &config.Config{Token: "local-tok", Settings: config.DefaultSettings()},
+		Pipeline: localPipe,
+	})
+	defer localHub.Close()
+
 	bridge, err := NewPullBridge(srv.URL+"/#k="+tok, "", localPipe, nil)
 	if err != nil {
 		t.Fatalf("NewPullBridge: %v", err)
 	}
+	localHub.SetPullBridge(bridge)
 	pullCtx, cancelPull := context.WithCancel(ctx)
 	pullDone := make(chan struct{})
 	go func() {
@@ -156,5 +169,10 @@ func TestRelayAndPullBridgeEndToEnd(t *testing.T) {
 	}
 	if len(localPipe.frames) != 1 || !localPipe.keys[0] || string(localPipe.frames[0]) != "\x00\x00\x00\x01\x65" {
 		t.Fatalf("unexpected relayed frames: keys=%v frames=%x", localPipe.keys, localPipe.frames)
+	}
+
+	snap := localHub.StateSnapshot()
+	if !snap.Phone.Connected || snap.Phone.Via != "cloud" || len(snap.Phone.Cameras) != 1 || snap.Phone.Cameras[0].ID != "cam-back" {
+		t.Fatalf("unexpected mirrored remote phone state: %+v", snap.Phone)
 	}
 }

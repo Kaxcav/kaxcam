@@ -178,15 +178,19 @@ type Hub struct {
 	stateInterval  time.Duration
 	logger         *slog.Logger
 
-	mu            sync.Mutex
-	adb           ADB
-	cam           *camSession
-	phone         PhoneState
-	clockSamples  []clockSample
-	ctlClients    map[*ctlClient]struct{}
-	relayClients  map[*relayClient]struct{}
-	lastCamConfig []byte
-	closed        bool
+	mu                sync.Mutex
+	adb               ADB
+	pull              *PullBridge
+	cam               *camSession
+	phone             PhoneState
+	remotePhone       PhoneState
+	remoteClockOffset float64
+	hasRemoteClock    bool
+	clockSamples      []clockSample
+	ctlClients        map[*ctlClient]struct{}
+	relayClients      map[*relayClient]struct{}
+	lastCamConfig     []byte
+	closed            bool
 
 	notifyCh  chan struct{}
 	stopCh    chan struct{}
@@ -234,6 +238,7 @@ func New(opts Options) *Hub {
 		stateInterval:  opts.StateInterval,
 		logger:         opts.Logger,
 		phone:          emptyPhoneState(),
+		remotePhone:    emptyPhoneState(),
 		ctlClients:     make(map[*ctlClient]struct{}),
 		relayClients:   make(map[*relayClient]struct{}),
 		notifyCh:       make(chan struct{}, 1),
@@ -252,6 +257,27 @@ func (h *Hub) SetADB(a ADB) {
 	h.NotifyChange()
 }
 
+// SetPullBridge attaches an outbound PullBridge so remote phone state, clock offset,
+// keyframe requests, and camera settings sync transparently with local /ws/ctl dashboards.
+func (h *Hub) SetPullBridge(b *PullBridge) {
+	h.mu.Lock()
+	h.pull = b
+	h.mu.Unlock()
+	if b != nil {
+		b.setHub(h)
+	}
+	h.NotifyChange()
+}
+
+func (h *Hub) setRemotePhoneState(phone PhoneState, clockOffset float64, hasClock bool) {
+	h.mu.Lock()
+	h.remotePhone = clonePhoneState(phone)
+	h.remoteClockOffset = clockOffset
+	h.hasRemoteClock = hasClock
+	h.mu.Unlock()
+	h.NotifyChange()
+}
+
 // NotifyChange triggers an immediate state broadcast to all /ws/ctl clients.
 func (h *Hub) NotifyChange() {
 	select {
@@ -264,38 +290,57 @@ func (h *Hub) NotifyChange() {
 func (h *Hub) RequestKey() {
 	h.mu.Lock()
 	sess := h.cam
+	pull := h.pull
 	h.mu.Unlock()
-	if sess == nil {
+	if sess != nil {
+		if err := sess.conn.WriteJSON(struct {
+			Type string `json:"t"`
+		}{Type: "key"}); err != nil {
+			h.logger.Debug("hub: send key request failed", "err", err)
+		}
 		return
 	}
-	if err := sess.conn.WriteJSON(struct {
-		Type string `json:"t"`
-	}{Type: "key"}); err != nil {
-		h.logger.Debug("hub: send key request failed", "err", err)
+	if pull != nil {
+		pull.RequestKey()
 	}
 }
 
 // ClockOffset returns the minimum-RTT clock offset (phoneMs - serverMs) from the last 10 pings.
 func (h *Hub) ClockOffset() (float64, bool) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if len(h.clockSamples) == 0 {
-		return 0, false
+	if len(h.clockSamples) > 0 {
+		best := h.clockSamples[0]
+		for _, s := range h.clockSamples[1:] {
+			if s.rtt < best.rtt {
+				best = s
+			}
+		}
+		h.mu.Unlock()
+		return best.offset, true
 	}
-	best := h.clockSamples[0]
-	for _, s := range h.clockSamples[1:] {
-		if s.rtt < best.rtt {
-			best = s
+	pull := h.pull
+	remOff := h.remoteClockOffset
+	hasRem := h.hasRemoteClock
+	h.mu.Unlock()
+
+	if pull != nil && hasRem {
+		if relayOff, ok := pull.ClockOffset(); ok {
+			return remOff + relayOff, true
 		}
 	}
-	return best.offset, true
+	return 0, false
 }
 
 // StateSnapshot returns the current StateMsg for /ws/ctl.
 func (h *Hub) StateSnapshot() StateMsg {
 	h.mu.Lock()
 	settings := h.cfg.Settings.Clone()
-	phone := clonePhoneState(h.phone)
+	var phone PhoneState
+	if h.cam != nil || !h.remotePhone.Connected {
+		phone = clonePhoneState(h.phone)
+	} else {
+		phone = clonePhoneState(h.remotePhone)
+	}
 	adbMon := h.adb
 	urls := URLs{
 		USB: h.urls.USB,
@@ -797,6 +842,7 @@ func (h *Hub) handleCtlSet(c *ctlClient, patch map[string]json.RawMessage, track
 		}
 	}
 	sess := h.cam
+	pull := h.pull
 	h.mu.Unlock()
 
 	outChanged := slices.Contains(touched, "outWidth") ||
@@ -846,6 +892,11 @@ func (h *Hub) handleCtlSet(c *ctlClient, patch map[string]json.RawMessage, track
 			Type     string          `json:"t"`
 			Settings config.Settings `json:"settings"`
 		}{Type: "settings", Settings: next})
+	} else if pull != nil {
+		camPatch := filterCameraPatch(patch)
+		if len(camPatch) > 0 || track != nil {
+			pull.ForwardSet(camPatch, track)
+		}
 	}
 	h.NotifyChange()
 }
@@ -880,9 +931,14 @@ func (h *Hub) broadcastLoop() {
 
 func (h *Hub) broadcastState() {
 	h.mu.Lock()
-	hasClients := len(h.ctlClients) > 0
+	hasCtl := len(h.ctlClients) > 0
+	hasRelay := len(h.relayClients) > 0
 	h.mu.Unlock()
-	if !hasClients {
+
+	if hasRelay {
+		h.broadcastRelayPhone()
+	}
+	if !hasCtl {
 		return
 	}
 
