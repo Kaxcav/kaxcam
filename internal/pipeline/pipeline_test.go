@@ -80,7 +80,7 @@ func TestBuildArgs(t *testing.T) {
 						t.Fatalf("missing -vf in %v", args)
 					}
 					wantVF := fmt.Sprintf(
-						"%s%sscale=1920:1080:force_original_aspect_ratio=%s:flags=bilinear%s:out_range=tv:out_color_matrix=bt709,%s,format=yuv420p",
+						"%s%sscale=1920:1080:force_original_aspect_ratio=%s:flags=lanczos%s:out_range=tv:out_color_matrix=bt709,%s,format=yuv420p",
 						r.want, m.want, f.aspect, g.want, f.post,
 					)
 					if args[vfIdx+1] != wantVF {

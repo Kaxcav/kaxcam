@@ -54,7 +54,7 @@ def split_access_units(data):
 
 
 def run(ffmpeg, aus, w, h, fps, *, nobuffer, framing, out_threads_1):
-    vf = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=bilinear:out_range=tv:out_color_matrix=bt709,"
+    vf = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos:out_range=tv:out_color_matrix=bt709,"
           f"crop={w}:{h},format=yuv420p")
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin"]
     if nobuffer:

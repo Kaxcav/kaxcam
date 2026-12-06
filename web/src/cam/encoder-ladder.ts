@@ -39,8 +39,8 @@ const VP9_PROFILES = [
   { id: 'vp09.00.50.08', maxPixels: Number.POSITIVE_INFINITY, maxFps: Number.POSITIVE_INFINITY }, // acima
 ]
 
-const AUTO_BITRATE_MIN = 1_500_000
-const AUTO_BITRATE_MAX = 30_000_000
+const AUTO_BITRATE_MIN = 2_000_000
+const AUTO_BITRATE_MAX = 40_000_000
 
 /** Nível H.264 (em hex) pela resolução e pela taxa de quadros. */
 export function h264Level(width: number, height: number, fps: number): string {
@@ -63,9 +63,9 @@ export function h264Level(width: number, height: number, fps: number): string {
   return '34'
 }
 
-/** Bitrate automático: 0,13 bpp, limitado a 1,5–30 Mbps (1080p30 dá 8,1 Mbps). */
+/** Bitrate automático: 0,18 bpp, limitado a 2–40 Mbps (1080p30 dá 11,2 Mbps; 1440p30 dá 19,9 Mbps; 4K30 dá 40 Mbps). */
 export function autoBitrate(width: number, height: number, fps: number): number {
-  const raw = Math.round(width * height * fps * 0.13)
+  const raw = Math.round(width * height * fps * 0.18)
   return Math.min(AUTO_BITRATE_MAX, Math.max(AUTO_BITRATE_MIN, raw))
 }
 

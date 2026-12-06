@@ -20,8 +20,25 @@ export interface CaptureState {
   message: string
 }
 
-/** Campos de capabilities/settings que o painel controla. */
-const CAPS_KEYS = ['zoom', 'torch', 'focusMode', 'focusDistance', 'exposureMode', 'exposureCompensation', 'whiteBalanceMode', 'colorTemperature', 'iso'] as const
+/** Campos de capabilities/settings que o painel controla e inspeciona (sensor + ISP). */
+const CAPS_KEYS = [
+  'width',
+  'height',
+  'frameRate',
+  'zoom',
+  'torch',
+  'focusMode',
+  'focusDistance',
+  'exposureMode',
+  'exposureCompensation',
+  'whiteBalanceMode',
+  'colorTemperature',
+  'iso',
+  'sharpness',
+  'contrast',
+  'saturation',
+  'brightness',
+] as const
 
 export function captureParams(settings: Settings): CaptureParams {
   return { camera: settings.camera, facing: settings.facing, width: settings.width, height: settings.height, fps: settings.fps }

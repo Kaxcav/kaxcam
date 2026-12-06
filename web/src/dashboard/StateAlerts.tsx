@@ -9,8 +9,16 @@ export function StateAlerts({ state, token = '' }: { state: StateMsg | null; tok
     return null
   }
 
-  const { output, phone } = state
+  const { output, phone, pipeline, settings } = state
   const inBackground = phone.connected && phone.stats?.visible === false
+  const portraitCropped =
+    phone.connected &&
+    pipeline.inW > 0 &&
+    pipeline.inW < pipeline.inH &&
+    output.w > output.h &&
+    settings.fit === 'cover' &&
+    settings.rotate !== 90 &&
+    settings.rotate !== 270
   const isCloud = typeof location !== 'undefined' && location.protocol === 'https:' && output.state === 'none'
   const pullCmd =
     typeof location !== 'undefined'
@@ -65,6 +73,17 @@ export function StateAlerts({ state, token = '' }: { state: StateMsg | null; tok
               </li>
               <li>Na página do celular, permita o uso da câmera.</li>
             </ol>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {portraitCropped && (
+        <Alert>
+          <SmartphoneIcon />
+          <AlertTitle>celular em pé cortando o sensor ({pipeline.inW}×{pipeline.inH} → {output.w}×{output.h})</AlertTitle>
+          <AlertDescription>
+            na vertical com <code>cover</code>, ~68% dos pixels da altura são cortados. Deite o celular na horizontal ou ative o
+            perfil <strong>2K / 4K Supersampling</strong> na aba Câmera para usar toda a nitidez da lente.
           </AlertDescription>
         </Alert>
       )}

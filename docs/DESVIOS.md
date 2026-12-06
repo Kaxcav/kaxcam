@@ -1,6 +1,6 @@
 # kaxcam — Registro de Desvios
 
-Nenhum contrato congelado do produto (protocolo WebSocket `/ws/cam` e `/ws/ctl`, `argv` do `ffmpeg`, constantes `v4l2`, regras de `auth`) foi alterado. Abaixo estão registrados os ajustes operacionais de despacho e a extensão aditiva para uso em nuvem (Railway + relay para PC).
+O contrato WebSocket (`/ws/cam` e `/ws/ctl`), as constantes `v4l2` e as regras de `auth` permanecem inalterados. Abaixo estão registrados os ajustes operacionais de despacho, a extensão aditiva para uso em nuvem (Railway + relay para PC) e o upgrade de nitidez (`flags=lanczos` + controles completos do sensor/ISP).
 
 ## D01 — Binário `fabrica` (`origin/obra/integracao`) e `PATH` do `opencode-cli` (`glm`)
 
@@ -22,3 +22,9 @@ Nenhum contrato congelado do produto (protocolo WebSocket `/ws/cam` e `/ws/ctl`,
   - `PORT`, `--http-host` (`KAXCAM_HTTP_HOST`), `KAXCAM_TOKEN` e `RAILWAY_PUBLIC_DOMAIN` / `KAXCAM_PUBLIC_URL` mantêm todos os padrões originais em execução local (`127.0.0.1:8787`) e habilitam execução stateless em container no Railway.
   - `GET /ws/relay` (protegido pelo mesmo `auth.Check`) retransmite `config` e os pacotes binários codificados sem bloquear `/ws/cam`; `kaxcam --pull <URL>` conecta via `ws.Dial` (stdlib `crypto/tls`) e alimenta o mesmo `Pipeline` + `Output` local.
 - **Medição / Verificação:** `go list -m all` permanece em 1 linha; `TestRelayAndPullBridgeEndToEnd`, `make test`, `make e2e` e os 9 gates da Fábrica permanecem verdes.
+
+## D04 — Scaler `flags=lanczos` no `ffmpeg` e exposição completa dos controles de sensor/ISP
+
+- **Onde:** `internal/pipeline/args.go`, `internal/pipeline/pipeline_test.go`, `tools/latency_probe.py`, `web/src/cam/capture.ts`, `web/src/cam/encoder-ladder.ts`, `web/src/dashboard/CameraTab.tsx` e `web/src/dashboard/StateAlerts.tsx`.
+- **Motivo:** pedido do dono para extrair toda a qualidade e recursos da câmera do celular (supersampling 4K/2K → 1080p sem o amaciamento do `bilinear`, teto de até 40 Mbps e controles manuais de ISO, modo de exposição, balanço de branco + temperatura de cor em Kelvin, foco em dioptrias com clamp contra `Int64Max` do Chrome Android e leitura da resolução máxima nativa de cada lente).
+- **Medição / Verificação:** `make probe` com `flags=lanczos` mediu mediana de **8,8 ms** (90/90 frames entregues antes de EOF, orçamento 16,7 ms — sem regressão frente aos 10,1 ms anteriores); `make test`, `make e2e` e `fabrica gates --repo . --scope tudo` verdes.

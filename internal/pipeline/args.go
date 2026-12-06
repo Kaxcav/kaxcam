@@ -91,7 +91,7 @@ func buildFilter(t Transform, c Canvas) string {
 	}
 
 	return fmt.Sprintf(
-		"%s%sscale=%d:%d:force_original_aspect_ratio=%s:flags=bilinear%s:out_range=tv:out_color_matrix=bt709,%s,format=yuv420p",
+		"%s%sscale=%d:%d:force_original_aspect_ratio=%s:flags=lanczos%s:out_range=tv:out_color_matrix=bt709,%s,format=yuv420p",
 		rot, mir, c.W, c.H, aspect, rng, post,
 	)
 }
