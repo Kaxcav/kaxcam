@@ -89,6 +89,7 @@ export function CameraTab({ state, send, resetKey }: TabProps) {
 
   const zoomRange = asRange(caps.zoom)
   const exposureModes = stringModes(caps.exposureMode)
+  const exposureTimeRange = asRange(caps.exposureTime)
   const exposureRange = asRange(caps.exposureCompensation)
   const isoRange = asRange(caps.iso)
   const wbModes = stringModes(caps.whiteBalanceMode)
@@ -119,7 +120,14 @@ export function CameraTab({ state, send, resetKey }: TabProps) {
     resetKey,
   )
 
-  const exposureMode = trackString(settings.track, 'exposureMode') || trackString(current, 'exposureMode') || exposureModes[0] || ''
+  const rawExpMode = trackString(settings.track, 'exposureMode') || trackString(current, 'exposureMode') || exposureModes[0] || ''
+  const exposureMode = rawExpMode === 'none' ? 'manual' : rawExpMode
+  const expTimeRangeOr = exposureTimeRange ?? { min: 10, max: 666, step: 10 }
+  const expTimeDefault =
+    typeof current.exposureTime === 'number' && current.exposureTime > 0
+      ? clamp(current.exposureTime, expTimeRangeOr.min, expTimeRangeOr.max)
+      : clamp(330, expTimeRangeOr.min, expTimeRangeOr.max)
+  const [exposureTime, setExposureTime] = useDraft(trackNumber(settings.track, 'exposureTime', expTimeDefault), resetKey)
   const exposureDefault = typeof current.exposureCompensation === 'number' ? current.exposureCompensation : 0
   const [exposure, setExposure] = useDraft(trackNumber(settings.track, 'exposureCompensation', exposureDefault), resetKey)
 
@@ -194,6 +202,25 @@ export function CameraTab({ state, send, resetKey }: TabProps) {
         >
           1080p · 60 fps Fluido
         </Button>
+        {exposureTimeRange !== null && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              send({
+                t: 'set',
+                patch: { fps: 30 },
+                track: {
+                  exposureMode: 'manual',
+                  exposureTime: clamp(330, expTimeRangeOr.min, expTimeRangeOr.max),
+                  iso: isoRange !== null ? clamp(1600, isoRange.min, isoRange.max) : undefined,
+                },
+              })
+            }
+          >
+            Travar 30 fps no Escuro (1/30s)
+          </Button>
+        )}
       </div>
 
       <Field label="câmera" hint={phone.cameras.length === 0 ? 'a lista aparece com o celular conectado' : sensorHint}>
@@ -364,7 +391,7 @@ export function CameraTab({ state, send, resetKey }: TabProps) {
             </Field>
           )}
 
-          {exposureRange !== null && (
+          {exposureRange !== null && exposureMode !== 'manual' && (
             <Field label={`compensação EV (${exposure >= 0 ? '+' : ''}${exposure.toFixed(1)})`} hint={`de ${exposureRange.min} a +${exposureRange.max} EV`}>
               <Slider
                 min={exposureRange.min}
@@ -375,6 +402,25 @@ export function CameraTab({ state, send, resetKey }: TabProps) {
                 onValueChange={([value]) => {
                   setExposure(value)
                   schedule({ t: 'set', track: { exposureCompensation: value } })
+                }}
+              />
+            </Field>
+          )}
+
+          {exposureTimeRange !== null && exposureMode === 'manual' && (
+            <Field
+              label={`obturador (${(exposureTime / 10).toFixed(1)} ms · ~1/${Math.max(1, Math.round(10000 / Math.max(1, exposureTime)))} s)`}
+              hint="<= 33,3 ms mantém 30 fps cravados · <= 16,6 ms permite 60 fps · > 33,3 ms reduz o FPS no escuro"
+            >
+              <Slider
+                min={exposureTimeRange.min}
+                max={Math.min(exposureTimeRange.max, 667)}
+                step={Math.max(exposureTimeRange.step, 5)}
+                aria-label="tempo de exposição do obturador"
+                value={[clamp(exposureTime, exposureTimeRange.min, Math.min(exposureTimeRange.max, 667))]}
+                onValueChange={([value]) => {
+                  setExposureTime(value)
+                  schedule({ t: 'set', track: { exposureMode: 'manual', exposureTime: value } })
                 }}
               />
             </Field>
